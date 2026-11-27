@@ -23,10 +23,23 @@
  * information anybody needs read aloud.
  */
 
+import { Platform } from "react-native";
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 import { logoPalette, palette } from "@/theme";
 
 const c = palette("light");
+
+/**
+ * Hidden from screen readers — it is scenery. On a phone that is two React
+ * Native props; in a browser react-native-svg hands props straight to the
+ * <svg> element, where those two are unknown attributes and React raises a
+ * red error over the welcome screen. The browser's own word for it is
+ * aria-hidden.
+ */
+const decorative =
+  Platform.OS === "web"
+    ? ({ "aria-hidden": true } as const)
+    : ({ accessible: false, importantForAccessibility: "no-hide-descendants" } as const);
 const logo = logoPalette;
 
 /**
@@ -103,8 +116,7 @@ export function Mountain({ height = 150 }: { height?: number }) {
       // Crop the sides on a wide screen, keep the summit. Never squash.
       preserveAspectRatio="xMidYMax slice"
       pointerEvents="none"
-      accessible={false}
-      importantForAccessibility="no-hide-descendants"
+      {...decorative}
     >
       <Defs>
         {/* Mist, thickest where it meets the shoulder and gone by the summit. */}
