@@ -99,9 +99,16 @@ export default function Home() {
   }, [takenOffline, acknowledgeTakenOffline]);
 
   /**
-   * Coming back to the app, ask the server rather than trust the switch. He may
-   * have been taken offline while the phone was in his pocket and the socket
-   * that would have told him was asleep.
+   * Ask the server rather than trust the switch — when this screen opens, and
+   * every time he comes back to the app.
+   *
+   * Coming back: he may have been taken offline while the phone was in his
+   * pocket and the socket that would have told him was asleep.
+   *
+   * Opening: the starting value is the session's, from when he signed in. He
+   * goes online, does a ride, presses Done, and this screen is mounted afresh —
+   * still holding that sign-in answer. It said "You're offline" while dispatch
+   * went on sending him rides, which is the worse way round to be wrong.
    *
    * Asked directly, not through the session's own refresh: that one signs a
    * person out on any answer it does not understand, which is right at start-up
@@ -109,8 +116,7 @@ export default function Home() {
    */
   const toggles = useRef(0);
   useEffect(() => {
-    const sub = AppState.addEventListener("change", (next) => {
-      if (next !== "active") return;
+    const check = () => {
       const asked = toggles.current;
       void auth
         .me()
@@ -120,6 +126,10 @@ export default function Home() {
           setOnline(fresh.driver.online);
         })
         .catch(() => undefined);
+    };
+    check();
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "active") check();
     });
     return () => sub.remove();
   }, []);
