@@ -91,32 +91,74 @@ if (!adb) {
   process.exit(1);
 }
 
+/** Only keep the cable link up; Metro is already running somewhere else. */
+const linkOnly = process.argv.includes("--link-only");
+
+/** Point the phone's own localhost ports down the cable. False if adb refused. */
+function arm() {
+  return PORTS.every((port) => spawnSync(adb, ["reverse", `tcp:${port}`, `tcp:${port}`]).status === 0);
+}
+
+/** Whether both ports are still forwarded right now. */
+function armed() {
+  const out = spawnSync(adb, ["reverse", "--list"], { encoding: "utf8" }).stdout ?? "";
+  return PORTS.every((port) => out.includes(`tcp:${port} tcp:${port}`));
+}
+
+// Starting Expo for a phone that is not there is pointless, so that still
+// stops here. Keeping the link only waits: a phone flapping between "device"
+// and "offline" is exactly what it exists for.
 const found = device(adb);
-if (found.error) {
-  console.error(found.error);
+const upAtStart = !found.error && arm();
+if (upAtStart) {
+  console.log(`Phone ${found.serial} is listening on ${PORTS.join(" and ")} down the cable.`);
+} else if (linkOnly) {
+  console.log(`${found.error ?? `Could not forward ports ${PORTS.join(" and ")} yet.`} Waiting for it…`);
+} else {
+  console.error(found.error ?? `Could not forward ports ${PORTS.join(" and ")} to the phone.`);
   process.exit(1);
 }
 
-for (const port of PORTS) {
-  const result = spawnSync(adb, ["reverse", `tcp:${port}`, `tcp:${port}`]);
-  if (result.status !== 0) {
-    console.error(`Could not forward port ${port} to the phone.`);
-    process.exit(1);
-  }
+/**
+ * Keep the cable link up for as long as this runs.
+ *
+ * `adb reverse` is dropped every time the phone reconnects — a loose cable, the
+ * phone switching USB mode, the screen locking on some handsets — and nothing
+ * says so. The app on the phone just stops reaching the laptop: requests fail
+ * at once, and a screen waiting on one (the fare) sat spinning. So look every
+ * few seconds and put it back, and say when it happens.
+ */
+const LINK_CHECK_MS = 3000;
+let wasUp = upAtStart;
+setInterval(() => {
+  const ok = armed() || (device(adb).serial !== undefined && arm() && armed());
+  if (ok && !wasUp) console.log(`\n[phone] Link restored — reload the page on the phone if it shows "No network".\n`);
+  if (!ok && wasUp) console.log(`\n[phone] Phone disconnected. Plug it back in; the link comes back by itself.\n`);
+  wasUp = ok;
+}, LINK_CHECK_MS);
+
+// Everything after `npm run phone --` reaches expo, so `-- --clear` works —
+// except --link-only, which is ours.
+const passthrough = process.argv.slice(2).filter((a) => a !== "--link-only");
+
+/**
+ * Only the link: for when Metro is already running in another terminal, say
+ * `npx expo start --web` with the phone opening http://localhost:8081 in
+ * Chrome. `npm run phone:link`.
+ */
+if (linkOnly) {
+  console.log("Keeping the link up. On the phone, open http://localhost:8081 in Chrome. Ctrl+C to stop.\n");
+} else {
+  // With expo-dev-client installed, `expo start` serves the development build —
+  // the installed "Fako Ride" app, which draws the real map. Expo Go cannot load
+  // MapLibre and shows the sketch; `npm run phone:go` still targets it.
+  console.log(
+    passthrough.includes("--go")
+      ? "Press a in the Expo terminal to open the app in Expo Go (sketch map only).\n"
+      : "Press a in the Expo terminal to open the installed development build (real map).\n",
+  );
+  startExpo();
 }
-
-console.log(`Phone ${found.serial} is listening on ${PORTS.join(" and ")} down the cable.`);
-// With expo-dev-client installed, `expo start` serves the development build —
-// the installed "Fako Ride" app, which draws the real map. Expo Go cannot load
-// MapLibre and shows the sketch; `npm run phone:go` still targets it.
-console.log(
-  process.argv.slice(2).includes("--go")
-    ? "Press a in the Expo terminal to open the app in Expo Go (sketch map only).\n"
-    : "Press a in the Expo terminal to open the installed development build (real map).\n",
-);
-
-// Everything after `npm run phone --` reaches expo, so `-- --clear` works.
-const passthrough = process.argv.slice(2);
 
 /**
  * Run Expo's CLI entry on this Node directly, rather than shelling out to npx.
@@ -126,10 +168,11 @@ const passthrough = process.argv.slice(2);
  * argument containing a space. expo/bin/cli is plain JS, so there is nothing
  * a shell was needed for.
  */
-const cli = join(here, "..", "node_modules", "expo", "bin", "cli");
-const expo = spawn(process.execPath, [cli, "start", ...passthrough], {
-  stdio: "inherit",
-  env: { ...process.env, REACT_NATIVE_PACKAGER_HOSTNAME: "127.0.0.1" },
-});
-
-expo.on("exit", (code) => process.exit(code ?? 0));
+function startExpo() {
+  const cli = join(here, "..", "node_modules", "expo", "bin", "cli");
+  const expo = spawn(process.execPath, [cli, "start", ...passthrough], {
+    stdio: "inherit",
+    env: { ...process.env, REACT_NATIVE_PACKAGER_HOSTNAME: "127.0.0.1" },
+  });
+  expo.on("exit", (code) => process.exit(code ?? 0));
+}

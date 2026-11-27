@@ -16,7 +16,7 @@
  * who is driving, not what he is driving.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -42,6 +42,9 @@ const c = palette("light");
 
 /** Shorter than the booking map: the route matters, the surroundings do not. */
 const MAP_HEIGHT = 268;
+
+/** How long to wait before asking for the fare again after a network failure. */
+const QUOTE_RETRY_MS = 4000;
 
 /** The three rails, in the words printed on the kiosks. */
 const PAYMENTS: { key: PaymentMethod; label: Phrase }[] = [
@@ -85,19 +88,37 @@ export default function Confirm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Phrase | null>(null);
 
-  const load = useCallback(async () => {
-    if (!toZone || !lat || !lng) return;
-    try {
-      setQuote(await fares.quote({ fromLat: Number(lat), fromLng: Number(lng), toZone }));
-      setError(null);
-    } catch (err) {
-      setError(errorFor(err));
-    }
-  }, [toZone, lat, lng]);
-
+  /**
+   * The fare, and keep asking until it comes.
+   *
+   * It used to be asked for once. One dropped request — a bar of signal lost
+   * on the Soppo climb — left the price spinning and "Find me a taxi" greyed
+   * out for good, with nothing to press but Back. A network failure now tries
+   * again on its own; any other refusal (a zone with no fare, say) is an
+   * answer, and is shown rather than repeated.
+   */
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!toZone || !lat || !lng) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const attempt = async () => {
+      try {
+        const fresh = await fares.quote({ fromLat: Number(lat), fromLng: Number(lng), toZone });
+        if (!alive) return;
+        setQuote(fresh);
+        setError(null);
+      } catch (err) {
+        if (!alive) return;
+        setError(errorFor(err));
+        if (err instanceof ApiError && err.offline) timer = setTimeout(() => void attempt(), QUOTE_RETRY_MS);
+      }
+    };
+    void attempt();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [toZone, lat, lng]);
 
   async function book() {
     if (!toZone || !lat || !lng) return;
