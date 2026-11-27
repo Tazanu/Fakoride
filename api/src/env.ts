@@ -142,6 +142,19 @@ const schema = z.object({
    * from. Zero: never stop him.
    */
   ACCESS_FEE_BLOCK_AFTER_DAYS: z.coerce.number().int().min(0).default(3),
+  /**
+   * Whether drivers pay the daily access fee at all.
+   *
+   * On by default, so production and the integration suite charge and block
+   * exactly as before. Set "false" on a machine used to try the app: going
+   * online then raises no fee, old unpaid fees stop him nothing, and no
+   * collection prompt is ever sent. Testing the product must not cost the
+   * tester money — not even fake money that can get stuck.
+   */
+  CHARGE_ACCESS_FEES: z
+    .string()
+    .default("true")
+    .transform((v) => v !== "false"),
 
   /**
    * Who is texted the moment somebody presses Get help. Comma-separated

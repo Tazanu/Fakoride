@@ -375,12 +375,16 @@ export type AccessFeeSweep = {
  */
 export async function runAccessFeeCollection(now: Date = new Date()): Promise<AccessFeeSweep> {
   const today = serviceDateKey(now);
-  const due = await prisma.accessFeeCharge.findMany({
-    where: { paid: false, serviceDate: { lt: new Date(`${today}T00:00:00.000Z`) } },
-    orderBy: { serviceDate: "asc" },
-    take: 200,
-    select: { id: true },
-  });
+  // Fees switched off: never put a collection prompt on anybody's phone,
+  // including for fees raised before the switch.
+  const due = !env.CHARGE_ACCESS_FEES
+    ? []
+    : await prisma.accessFeeCharge.findMany({
+        where: { paid: false, serviceDate: { lt: new Date(`${today}T00:00:00.000Z`) } },
+        orderBy: { serviceDate: "asc" },
+        take: 200,
+        select: { id: true },
+      });
 
   const sweep: AccessFeeSweep = {
     attempted: 0,

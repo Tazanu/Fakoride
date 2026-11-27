@@ -165,6 +165,11 @@ async function waitForHealth(deadlineMs) {
 import "dotenv/config";
 guardDatabaseUrl();
 
+// The suites test the access fee and the block it puts on a driver. A local
+// .env that switches fees off for trying the app must not switch them off
+// here — set before anything is spawned, so every server and suite inherits it.
+process.env.CHARGE_ACCESS_FEES = "true";
+
 // An API already answering on this port would be the one the suites talk to —
 // the dev server, on the dev database — while the one started below fails to
 // bind and nobody notices. Stop the dev server first.

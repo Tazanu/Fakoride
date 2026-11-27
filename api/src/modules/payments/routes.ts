@@ -129,11 +129,14 @@ export function driverPaymentsRouter(): Router {
       const [payable, overdue, unpaidFees] = await Promise.all([
         driverPayable(driverId),
         overdueAccessFees(driverId),
-        prisma.accessFeeCharge.findMany({
-          where: { driverId, paid: false },
-          orderBy: { serviceDate: "asc" },
-          select: { serviceDate: true, amountXaf: true, failureCode: true },
-        }),
+        // Fees switched off: nothing is owed, so nothing is shown as owed.
+        env.CHARGE_ACCESS_FEES
+          ? prisma.accessFeeCharge.findMany({
+              where: { driverId, paid: false },
+              orderBy: { serviceDate: "asc" },
+              select: { serviceDate: true, amountXaf: true, failureCode: true },
+            })
+          : Promise.resolve([]),
       ]);
 
       res.json({
@@ -170,11 +173,13 @@ export function driverPaymentsRouter(): Router {
     asyncHandler(async (req, res) => {
       const driverId = await currentDriverId(req.user!.sub);
       const today = serviceDate();
-      const due = await prisma.accessFeeCharge.findMany({
-        where: { driverId, paid: false, serviceDate: { lt: today } },
-        orderBy: { serviceDate: "asc" },
-        select: { id: true, serviceDate: true, amountXaf: true },
-      });
+      const due = !env.CHARGE_ACCESS_FEES
+        ? []
+        : await prisma.accessFeeCharge.findMany({
+            where: { driverId, paid: false, serviceDate: { lt: today } },
+            orderBy: { serviceDate: "asc" },
+            select: { id: true, serviceDate: true, amountXaf: true },
+          });
       const oldest = due[0];
       if (!oldest) {
         res.json({ status: "NOTHING_DUE", remainingXaf: 0 });

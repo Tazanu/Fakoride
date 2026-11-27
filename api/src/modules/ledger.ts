@@ -71,6 +71,7 @@ export async function recordFare(tripId: string): Promise<void> {
  * tomorrow's earnings — see lib/time.
  */
 export async function ensureAccessFee(driverId: string, when: Date = new Date()): Promise<void> {
+  if (!env.CHARGE_ACCESS_FEES) return;
   const date = serviceDate(when);
 
   try {
@@ -112,6 +113,7 @@ export type OverdueFees = {
  * a man whose debit failed this morning must be able to earn the money today.
  */
 export async function overdueAccessFees(driverId: string, now: Date = new Date()): Promise<OverdueFees> {
+  if (!env.CHARGE_ACCESS_FEES) return { owedXaf: 0, days: [] };
   const cutoff = overdueFeeCutoff(now, env.ACCESS_FEE_BLOCK_AFTER_DAYS);
   if (!cutoff) return { owedXaf: 0, days: [] };
 
@@ -235,10 +237,13 @@ export async function todaySummary(driverId: string, at: Date = new Date()): Pro
       },
       select: { amountXaf: true },
     }),
-    prisma.accessFeeCharge.findUnique({
-      where: { driverId_serviceDate: { driverId, serviceDate: serviceDate(at) } },
-      select: { amountXaf: true, paid: true },
-    }),
+    // Fees switched off: today costs him nothing, whatever was raised before.
+    env.CHARGE_ACCESS_FEES
+      ? prisma.accessFeeCharge.findUnique({
+          where: { driverId_serviceDate: { driverId, serviceDate: serviceDate(at) } },
+          select: { amountXaf: true, paid: true },
+        })
+      : Promise.resolve(null),
   ]);
 
   const earnedXaf = fares.reduce((sum, f) => sum + f.amountXaf, 0);
