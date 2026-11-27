@@ -19,7 +19,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Linking,
   Pressable,
@@ -29,6 +28,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { Alert } from "@/ui/alert";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as Location from "expo-location";
@@ -41,11 +41,19 @@ import { S } from "@/content/strings";
 import { Face, useTripFace } from "@/ui/trip-face";
 import { useT, type Phrase } from "@/ui/i18n";
 import { keyboardBehavior, useScrollPastKeyboard } from "@/ui/keyboard";
+import { MapPanel } from "@/ui/map";
+import { useLivePosition } from "@/ui/position";
 
 const c = palette("light");
 
 /** How often his position goes up while he is carrying someone. */
 const POSITION_INTERVAL_MS = 10_000;
+
+/** The least time between two positions sent because he moved. */
+const PUSH_AT_MOST_EVERY_MS = 3000;
+
+/** His map: enough to see the junction ahead, not so much that the buttons scroll away. */
+const MAP_HEIGHT = 220;
 
 const PAYMENT_LABEL: Record<PaymentMethod, Phrase> = {
   CASH: S.job.paysCash,
@@ -213,6 +221,25 @@ export default function Trip() {
     };
   }, [live]);
 
+  /**
+   * And the moment he moves.
+   *
+   * The ten-second tick alone made the taxi jump on her map, and a stationary
+   * one look frozen. His phone is followed while the ride is live: that draws
+   * his own dot on the map below, and each new position goes up straight away —
+   * no more than one every few seconds. The tick above stays as the heartbeat
+   * for a driver standing still at the pickup.
+   */
+  const mine = useLivePosition(live);
+  const lastPush = useRef(0);
+  useEffect(() => {
+    if (!live || !mine) return;
+    const now = Date.now();
+    if (now - lastPush.current < PUSH_AT_MOST_EVERY_MS) return;
+    lastPush.current = now;
+    pushPosition(mine.lat, mine.lng);
+  }, [live, mine]);
+
   async function step(fn: () => Promise<unknown>) {
     setBusy(true);
     setError(null);
@@ -322,6 +349,20 @@ export default function Trip() {
         keyboardShouldPersistTaps="handled"
       >
         <Text style={styles.stage}>{t(stageLine(trip.status))}</Text>
+
+        {/*
+          Where he is and where he is heading: her pickup until she is in the
+          car, then where she is going. Gone once the ride is over.
+        */}
+        {live ? (
+          <View style={styles.mapCard}>
+            <MapPanel
+              height={MAP_HEIGHT}
+              here={mine}
+              destination={trip.status === "IN_PROGRESS" ? trip.drop : trip.pickup}
+            />
+          </View>
+        ) : null}
 
         <View style={styles.fareCard}>
           <View style={styles.fareRow}>
@@ -492,6 +533,8 @@ const styles = StyleSheet.create({
   page: { paddingHorizontal: space.lg, gap: space.md },
 
   stage: { ...type.title, color: c.ink },
+
+  mapCard: { borderRadius: radius.md, overflow: "hidden", borderWidth: 1, borderColor: c.line },
 
   fareCard: {
     backgroundColor: c.card,

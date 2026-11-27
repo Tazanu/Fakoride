@@ -125,6 +125,9 @@ export type TripDetail = {
   dropLabel: string;
   from: { code: string; name: string };
   to: { code: string; name: string };
+  /** Where she is waiting and where she is going — what his map draws. */
+  pickup: { lat: number; lng: number };
+  drop: { lat: number; lng: number };
   /** Never present for a driver. He types what the rider reads out. */
   pin?: undefined;
   /**
