@@ -26,7 +26,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Linking,
   Pressable,
   ScrollView,
@@ -36,6 +35,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { Alert } from "@/ui/alert";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { PhoneCallIcon, SealCheckIcon, ShareNetworkIcon, StarIcon, WarningIcon } from "@/ui/icons";
@@ -50,7 +50,7 @@ import {
   type TripDetail,
 } from "@/api/rider";
 import { useRiderRealtime } from "@/realtime/RiderRealtime";
-import { findMe, useWhereIAm } from "@/ui/position";
+import { findMe, useLivePosition } from "@/ui/position";
 import { MapPanel, MapPill, Sheet } from "@/ui/map";
 import { Face, useTripFace } from "@/ui/trip-face";
 import { RateRide } from "@/ui/rate-ride";
@@ -127,8 +127,9 @@ export default function Trip() {
   const insets = useSafeAreaInsets();
   const t = useT();
   const { version, last, watch, driverPosition } = useRiderRealtime();
-  // Her own position; his comes down the socket while the trip is watched.
-  const where = useWhereIAm();
+  // Her own position, followed while she is on this screen; his comes down
+  // the socket while the trip is watched.
+  const where = useLivePosition(true);
 
   const [trip, setTrip] = useState<TripDetail | null>(null);
   const [error, setError] = useState<Phrase | null>(null);
