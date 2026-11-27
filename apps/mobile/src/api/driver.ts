@@ -109,6 +109,8 @@ export type TripOffer = {
   tripId: string;
   priceXaf: number;
   pickupLabel: string;
+  /** Where at the pickup she is, if she said — "blue gate behind the church". */
+  pickupNote: string | null;
   dropLabel: string;
   pickupDistanceM: number;
   paymentMethod: PaymentMethod;
@@ -128,6 +130,8 @@ export type TripDetail = {
   /** Where she is waiting and where she is going — what his map draws. */
   pickup: { lat: number; lng: number };
   drop: { lat: number; lng: number };
+  /** Where at the pickup she is, if she said. */
+  pickupNote: string | null;
   /** Never present for a driver. He types what the rider reads out. */
   pin?: undefined;
   /**

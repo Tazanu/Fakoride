@@ -182,6 +182,9 @@ export async function offerToNextDriver(tripId: string): Promise<boolean> {
     tripId,
     priceXaf: trip.priceXaf,
     pickupLabel: trip.pickupLabel,
+    // Where at the pickup she is, if she said. Read before he accepts: "behind
+    // the church" can decide whether the ride is worth his while.
+    pickupNote: trip.pickupNote,
     dropLabel: trip.dropLabel,
     pickupDistanceM: Math.round(candidate.distanceM),
     paymentMethod: trip.paymentMethod,

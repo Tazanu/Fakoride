@@ -104,17 +104,14 @@ function BrowserMap({ height, here, driver, destination, children }: PanelProps)
   );
 }
 
-function RealMap({ height, here, driver, destination, children, lib }: PanelProps & { lib: MapLibreModule }) {
-  // MapView, not Map: the library's name would shadow JavaScript's own Map.
-  const { Camera, Map: MapView, Marker } = lib;
-  const t = useT();
-
-  /**
-   * The archive, resolved to a path on this device.
-   *
-   * Bundled rather than downloaded, so this is a copy already inside the app;
-   * `downloadAsync` only unpacks it and hands back where it landed.
-   */
+/**
+ * The Fako map style, once the bundled archive is on this device.
+ *
+ * Bundled rather than downloaded, so the archive is a copy already inside the
+ * app; `downloadAsync` only unpacks it and hands back where it landed. Null
+ * until then. Shared by every native map — the panel here and the picker.
+ */
+export function useNativeFakoStyle(): StyleSpecification | null {
   const [uri, setUri] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -129,8 +126,17 @@ function RealMap({ height, here, driver, destination, children, lib }: PanelProp
       alive = false;
     };
   }, []);
+  return useMemo(() => (uri ? (fakoStyle(uri) as StyleSpecification) : null), [uri]);
+}
 
-  const style = useMemo(() => (uri ? (fakoStyle(uri) as StyleSpecification) : null), [uri]);
+/** The native map library, for the picker. Null where only the sketch can draw. */
+export const nativeMapLibre = MapLibre;
+
+function RealMap({ height, here, driver, destination, children, lib }: PanelProps & { lib: MapLibreModule }) {
+  // MapView, not Map: the library's name would shadow JavaScript's own Map.
+  const { Camera, Map: MapView, Marker } = lib;
+  const t = useT();
+  const style = useNativeFakoStyle();
 
   /**
    * Frame whatever we actually know about: the midpoint of every point we

@@ -26,7 +26,7 @@ const c = palette("light");
 const map = mapPalette;
 
 /** The name the style's `pmtiles://` URL uses for the archive. */
-const KEY = "fako";
+export const KEY = "fako";
 
 /** A PMTiles source over bytes already in memory. */
 class MemorySource implements Source {
@@ -44,7 +44,7 @@ class MemorySource implements Source {
  * many screens mount a map.
  */
 let ready: Promise<void> | null = null;
-function loadArchive(): Promise<void> {
+export function loadArchive(): Promise<void> {
   if (!ready) {
     ready = (async () => {
       const asset = Asset.fromModule(require("../../assets/map/fako.pmtiles"));

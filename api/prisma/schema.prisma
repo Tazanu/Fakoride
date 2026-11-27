@@ -303,6 +303,9 @@ model Trip {
   pickupLat   Float
   pickupLng   Float
   pickupLabel String
+  /// What the rider typed to be found — "blue gate behind the church". The
+  /// label names the landmark; this says where at it she is standing.
+  pickupNote  String?
   dropLat     Float?
   dropLng     Float?
   dropLabel   String

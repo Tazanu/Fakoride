@@ -471,6 +471,12 @@ function OfferCard({
           </Text>
           <Text style={styles.wellAway}>· {away}</Text>
         </View>
+        {/* Where at the pickup she is — read before he decides, not after. */}
+        {offer.pickupNote ? (
+          <Text style={styles.wellNote} numberOfLines={2}>
+            {t(S.job.herNote, { note: offer.pickupNote })}
+          </Text>
+        ) : null}
         <View style={styles.wellRow}>
           <View style={styles.wellEnd} />
           <Text style={styles.wellPlace} numberOfLines={1}>
@@ -583,6 +589,7 @@ const styles = StyleSheet.create({
   /* A well inside the card, one step darker so the stops read as inset. */
   well: { gap: space.sm, padding: space.md, borderRadius: radius.sm, backgroundColor: c.actionDeep },
   wellRow: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  wellNote: { ...type.secondary, color: c.onAction, marginLeft: space.lg, fontStyle: "italic" },
   wellStart: { width: 9, height: 9, borderRadius: 5, borderWidth: 2.5, borderColor: c.onActionBright },
   wellEnd: { width: 9, height: 9, borderRadius: 2, backgroundColor: c.amber },
   wellPlace: { ...type.secondaryStrong, fontSize: 14, color: c.onAction, flexShrink: 1 },

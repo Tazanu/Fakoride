@@ -9,6 +9,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
+import { env } from "../env";
 import { ApiError, asyncHandler } from "../lib/http";
 import { haversineKm } from "./fare-math";
 
@@ -117,7 +118,12 @@ export function geoRouter(): Router {
     asyncHandler(async (req, res) => {
       const { lat, lng } = pointQuery.parse(req.query);
       const [zone, near] = await Promise.all([resolveZoneForPoint(lat, lng), nearestLandmark(lat, lng)]);
+      // A point always resolves to *some* zone — the nearest one. A pin
+      // dropped in Douala must not come back as "Mile 16" without a word, so
+      // say whether it is inside the area Fako Ride actually serves.
+      const zoneKm = haversineKm({ lat, lng }, { lat: zone.centroidLat, lng: zone.centroidLng });
       res.json({
+        inArea: zoneKm <= env.SERVICE_AREA_KM,
         zone: { code: zone.code, name: zone.name },
         label: placeLabel(near?.landmark.name, zone.name),
         nearestLandmark: near

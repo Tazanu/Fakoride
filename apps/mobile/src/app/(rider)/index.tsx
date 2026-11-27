@@ -21,7 +21,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, Vie
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import * as Location from "expo-location";
-import { ClockIcon, CrosshairIcon, HouseIcon, ListIcon, MagnifyingGlassIcon } from "@/ui/icons";
+import { ClockIcon, CrosshairIcon, HouseIcon, ListIcon, MagnifyingGlassIcon, MapPinIcon } from "@/ui/icons";
 import { ApiError } from "@/api/client";
 import {
   demand,
@@ -36,6 +36,8 @@ import {
 import { findMe, type Fix } from "@/ui/position";
 import { Appear } from "@/ui/motion";
 import { MapButton, MapPanel, MapPill, Sheet } from "@/ui/map";
+import { canPickOnMap } from "@/ui/map-picker";
+import { setPickedPickup, usePickedPickup } from "@/ui/picked";
 import { ServiceNotice } from "@/ui/notice";
 import { BackToRide } from "@/ui/back-to-ride";
 import { S } from "@/content/strings";
@@ -140,15 +142,73 @@ export default function Book() {
       .catch(() => undefined);
   }, []);
 
+  /**
+   * Where the taxi comes: the spot she set on the map, if she set one, and
+   * otherwise where the phone says she is. Everything below — prices, the
+   * taxi count, the booking — follows this, not the raw GPS.
+   */
+  const manual = usePickedPickup();
+  const pickup: Fix | null = manual ? { lat: manual.lat, lng: manual.lng } : fix;
+  const pickupLabel = manual?.label ?? here?.label ?? null;
+  const pickupZone = manual?.zone.code ?? here?.zone.code;
+  /** Whether "Choose on the map" heads the list — the rows under it need a rule. */
+  const mapRow = canPickOnMap && !!pickup;
+
+  // A pickup set on the map prices the list from there, not from the GPS.
+  useEffect(() => {
+    if (!manual) return;
+    setError(null);
+    void fares
+      .from(manual.zone.code)
+      .then((r) => setPriced(Object.fromEntries(r.destinations.map((d) => [d.code, d.priceXaf]))))
+      .catch(() => undefined);
+    void demand
+      .nearby(manual.lat, manual.lng)
+      .then((r) => setNearby(r.driversNearby))
+      .catch(() => undefined);
+  }, [manual]);
+
   // Coming back from a finished trip should not show a stale taxi count.
   useFocusEffect(
     useCallback(() => {
-      if (fix) void demand.nearby(fix.lat, fix.lng).then((r) => setNearby(r.driversNearby)).catch(() => undefined);
-    }, [fix]),
+      if (pickup) void demand.nearby(pickup.lat, pickup.lng).then((r) => setNearby(r.driversNearby)).catch(() => undefined);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [pickup?.lat, pickup?.lng]),
   );
 
+  /** Back to the phone's own position: forget a pickup set on the map. */
+  function backToMyPosition() {
+    setPickedPickup(null);
+    void locate();
+  }
+
+  function setPickupOnMap() {
+    router.push({
+      pathname: "/(rider)/pick",
+      params: {
+        mode: "pickup",
+        ...(pickup ? { startLat: String(pickup.lat), startLng: String(pickup.lng) } : {}),
+      },
+    });
+  }
+
+  function chooseOnMap() {
+    if (!pickup) return;
+    router.push({
+      pathname: "/(rider)/pick",
+      params: {
+        mode: "drop",
+        startLat: String(pickup.lat),
+        startLng: String(pickup.lng),
+        fromLat: String(pickup.lat),
+        fromLng: String(pickup.lng),
+        fromName: pickupLabel ?? "",
+      },
+    });
+  }
+
   function choose(zoneCode: string, label: string) {
-    if (!fix) return;
+    if (!pickup) return;
     // The pickup name travels with the tap. The quote answers in zone codes,
     // and "MILE16" is not what she calls the place she is standing in.
     router.push({
@@ -156,9 +216,9 @@ export default function Book() {
       params: {
         toZone: zoneCode,
         toName: label,
-        fromName: here?.label ?? "",
-        lat: String(fix.lat),
-        lng: String(fix.lng),
+        fromName: pickupLabel ?? "",
+        lat: String(pickup.lat),
+        lng: String(pickup.lng),
       },
     });
   }
@@ -202,7 +262,7 @@ export default function Book() {
   const shownRepeats = repeats.filter((r) => !q || matches(r.label) || matches(r.name));
   const shown = zones.filter(
     (z) =>
-      z.code !== here?.zone.code &&
+      z.code !== pickupZone &&
       !repeats.some((r) => r.zone === z.code) &&
       (!q || matches(z.name) || matches(z.town)),
   );
@@ -218,6 +278,7 @@ export default function Book() {
           refreshing={refreshing}
           onRefresh={async () => {
             setRefreshing(true);
+            setPickedPickup(null);
             await locate();
             setRefreshing(false);
           }}
@@ -233,7 +294,7 @@ export default function Book() {
         count, never positions — so they were decoration standing in for a
         fact. The pill above says the honest thing, and says it in words.
       */}
-      <MapPanel height={MAP_HEIGHT} here={fix}>
+      <MapPanel height={MAP_HEIGHT} here={pickup}>
         <View style={[styles.mapTop, { top: insets.top + space.sm }]}>
           {/*
             This used to sign her out in one tap, from a button that looked
@@ -264,7 +325,7 @@ export default function Book() {
         </View>
 
         <Pressable
-          onPress={() => void locate()}
+          onPress={backToMyPosition}
           accessibilityRole="button"
           accessibilityLabel={t(S.home.recentre)}
           style={({ pressed }) => [styles.recentre, pressed && styles.pressed]}
@@ -301,17 +362,76 @@ export default function Book() {
           />
         </View>
 
-        {error ? <Text style={styles.error}>{t(error)}</Text> : null}
+        {/*
+          Where the taxi will come, and a way to move it. GPS indoors can be a
+          block out, and she may be booking for a gate she will walk to.
+        */}
+        {pickupLabel ? (
+          <View style={styles.pickupRow}>
+            <View style={styles.pickupDot} />
+            <Text style={styles.pickupText} numberOfLines={1}>
+              {t(S.home.pickupFrom, { place: pickupLabel })}
+            </Text>
+            {canPickOnMap ? (
+              <Pressable
+                onPress={setPickupOnMap}
+                accessibilityRole="button"
+                accessibilityLabel={t(S.home.changePickup)}
+                hitSlop={12}
+                style={({ pressed }) => [pressed && styles.pressed]}
+              >
+                <Text style={styles.pickupChange}>{t(S.home.change)}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+
+        {error && !manual ? <Text style={styles.error}>{t(error)}</Text> : null}
+
+        {/* No GPS, no booking — unless she can say where she is on the map. */}
+        {error && !manual && canPickOnMap ? (
+          <Pressable
+            onPress={setPickupOnMap}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.setPickup, pressed && styles.pressed]}
+          >
+            <MapPinIcon size={20} color={c.actionText} />
+            <Text style={styles.setPickupLabel}>{t(S.home.setPickupOnMap)}</Text>
+          </Pressable>
+        ) : null}
 
         <View style={styles.list}>
+          {/*
+            For the place the list does not have. First, because a rider who
+            has already scrolled past every zone without finding it should not
+            have to scroll back up to discover this exists.
+          */}
+          {canPickOnMap && pickup ? (
+            <Pressable
+              onPress={chooseOnMap}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+            >
+              <View style={[styles.tile, styles.tilePlain]}>
+                <MapPinIcon size={20} color={c.actionText} />
+              </View>
+              <View style={styles.grow}>
+                <Text style={styles.rowPlace} numberOfLines={1}>
+                  {t(S.home.chooseOnMap)}
+                </Text>
+                <Text style={styles.rowSub}>{t(S.home.chooseOnMapWhy)}</Text>
+              </View>
+            </Pressable>
+          ) : null}
+
           {shownRepeats.map((r, i) => (
             <Appear key={r.zone} index={i}>
               <Pressable
                 onPress={() => choose(r.zone, r.label)}
-                disabled={!fix}
+                disabled={!pickup}
                 accessibilityRole="button"
                 accessibilityLabel={t(S.home.placeAndFare, { place: r.label, n: r.priceXaf })}
-                style={({ pressed }) => [styles.row, i > 0 && styles.rowRuled, pressed && styles.rowPressed]}
+                style={({ pressed }) => [styles.row, (i > 0 || mapRow) && styles.rowRuled, pressed && styles.rowPressed]}
               >
                 {/* First repeat is the one she uses most — the teal tile. */}
                 <View style={[styles.tile, i === 0 ? styles.tileHome : styles.tileRecent]}>
@@ -346,7 +466,7 @@ export default function Book() {
             <Appear key={`${p.zone}-${p.name}`} index={shownRepeats.length + i}>
               <Pressable
                 onPress={() => choose(p.zone, p.name)}
-                disabled={!fix}
+                disabled={!pickup}
                 accessibilityRole="button"
                 accessibilityLabel={
                   priced[p.zone] === undefined
@@ -355,7 +475,7 @@ export default function Book() {
                 }
                 style={({ pressed }) => [
                   styles.row,
-                  (i > 0 || shownRepeats.length > 0) && styles.rowRuled,
+                  (i > 0 || shownRepeats.length > 0 || mapRow) && styles.rowRuled,
                   pressed && styles.rowPressed,
                 ]}
               >
@@ -379,12 +499,12 @@ export default function Book() {
           ))}
 
           {shown.map((z, i) => {
-            const ruled = i > 0 || shownRepeats.length > 0 || places.length > 0;
+            const ruled = i > 0 || mapRow || shownRepeats.length > 0 || places.length > 0;
             return (
               <Appear key={z.code} index={shownRepeats.length + places.length + i}>
                 <Pressable
                   onPress={() => choose(z.code, z.name)}
-                  disabled={!fix}
+                  disabled={!pickup}
                   accessibilityRole="button"
                   accessibilityLabel={
                     priced[z.code] === undefined
@@ -498,6 +618,22 @@ const styles = StyleSheet.create({
   empty: { ...type.bodyPlain, color: c.muted, paddingVertical: space.lg },
 
   error: { ...type.secondary, color: c.danger, marginTop: space.sm },
+
+  /* Where the taxi will come. Small: it is a fact to check, not a question. */
+  pickupRow: { flexDirection: "row", alignItems: "center", gap: space.sm, marginTop: space.md },
+  pickupDot: { width: 10, height: 10, borderRadius: 5, borderWidth: 3, borderColor: c.action },
+  pickupText: { ...type.secondary, color: c.inkSoft, flexShrink: 1 },
+  pickupChange: { ...type.secondaryStrong, color: c.actionText },
+
+  setPickup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    alignSelf: "flex-start",
+    minHeight: touch.min,
+    marginTop: space.sm,
+  },
+  setPickupLabel: { ...type.secondaryStrong, color: c.actionText },
 
   list: { marginTop: space.md },
   row: {

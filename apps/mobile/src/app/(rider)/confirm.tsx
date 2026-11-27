@@ -17,7 +17,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {
@@ -33,6 +33,8 @@ import { ApiError } from "@/api/client";
 import { fares, trips, type PaymentMethod, type Quote } from "@/api/rider";
 import { rides } from "@/api/session";
 import { MapButton, MapPanel, Sheet } from "@/ui/map";
+import { canPickOnMap } from "@/ui/map-picker";
+import { setPickedPickup, usePickedPickup } from "@/ui/picked";
 import { S } from "@/content/strings";
 import { openingRide } from "@/ui/back-to-ride";
 import { useT, type Phrase } from "@/ui/i18n";
@@ -45,6 +47,9 @@ const MAP_HEIGHT = 268;
 
 /** How long to wait before asking for the fare again after a network failure. */
 const QUOTE_RETRY_MS = 4000;
+
+/** The API's limit on the pickup note. */
+const PICKUP_NOTE_MAX = 100;
 
 /** The three rails, in the words printed on the kiosks. */
 const PAYMENTS: { key: PaymentMethod; label: Phrase }[] = [
@@ -65,6 +70,8 @@ function errorFor(err: unknown): Phrase {
       return S.confirm.alreadyRiding;
     case "rate_limited":
       return S.confirm.rateLimited;
+    case "outside_service_area":
+      return S.confirm.outsideArea;
     default:
       return S.confirm.didNotWork;
   }
@@ -74,13 +81,36 @@ export default function Confirm() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const t = useT();
-  const { toZone, toName, fromName, lat, lng } = useLocalSearchParams<{
+  const params = useLocalSearchParams<{
     toZone: string;
     toName: string;
     fromName: string;
     lat: string;
     lng: string;
+    /** Present when she chose the drop-off on the map. */
+    dropLat?: string;
+    dropLng?: string;
   }>();
+  const { toZone, toName, dropLat, dropLng } = params;
+
+  /**
+   * Where the taxi comes. Moved on the map from this screen or from home, the
+   * map wins over what was passed in — and the fare is asked again from there.
+   */
+  const manual = usePickedPickup();
+  const lat = manual ? String(manual.lat) : params.lat;
+  const lng = manual ? String(manual.lng) : params.lng;
+  const fromName = manual ? manual.label : params.fromName;
+
+  /** "Blue gate behind the church" — read by the driver before he accepts. */
+  const [note, setNote] = useState("");
+
+  function changePickup() {
+    router.push({
+      pathname: "/(rider)/pick",
+      params: { mode: "pickup", ...(lat && lng ? { startLat: lat, startLng: lng } : {}) },
+    });
+  }
 
   const [quote, setQuote] = useState<Quote | null>(null);
   const [payment, setPayment] = useState<PaymentMethod>("CASH");
@@ -128,10 +158,20 @@ export default function Confirm() {
       const trip = await trips.book({
         pickupLat: Number(lat),
         pickupLng: Number(lng),
+        // A pickup set on the map already has its words ("Near the Malingo
+        // junction"); otherwise the server names it, as before.
+        ...(manual ? { pickupLabel: manual.label } : {}),
+        ...(note.trim() ? { pickupNote: note.trim() } : {}),
         toZone,
+        // A drop-off chosen on the map is a point, not a zone's middle.
+        ...(dropLat && dropLng
+          ? { dropLat: Number(dropLat), dropLng: Number(dropLng), dropLabel: toName }
+          : {}),
         paymentMethod: payment,
         womanDriverOnly,
       });
+      // Booked: the next ride starts from wherever she is then, not from here.
+      setPickedPickup(null);
       openingRide(trip.id);
       router.replace({ pathname: "/(rider)/trip/[id]", params: { id: trip.id } });
     } catch (err) {
@@ -164,6 +204,8 @@ export default function Confirm() {
         // Where she is being picked up: the home screen already resolved it
         // and passed it through, so there is no second trip to the GPS here.
         here={lat && lng ? { lat: Number(lat), lng: Number(lng) } : null}
+        // A drop-off chosen on the map is a real point worth showing.
+        destination={dropLat && dropLng ? { lat: Number(dropLat), lng: Number(dropLng) } : null}
         sketch={{ here: { x: 0.2, y: 0.25 }, driver: { x: 0.76, y: 0.76 } }}
       >
         <Pressable
@@ -181,12 +223,20 @@ export default function Confirm() {
       <Sheet handle={false}>
         {/* The journey as one object: two stops joined by a short rule. */}
         <View style={styles.route}>
-          <View style={styles.stopRow}>
+          {/* The pickup is a button where the map can move it. */}
+          <Pressable
+            onPress={changePickup}
+            disabled={!canPickOnMap}
+            accessibilityRole="button"
+            accessibilityLabel={t(S.confirm.changePickup)}
+            style={({ pressed }) => [styles.stopRow, pressed && styles.pressed]}
+          >
             <View style={styles.stopStart} />
             <Text style={styles.stopText} numberOfLines={1}>
               {fromName || quote?.fromZoneCode || t(S.confirm.findingYou)}
             </Text>
-          </View>
+            {canPickOnMap ? <Text style={styles.stopChange}>{t(S.home.change)}</Text> : null}
+          </Pressable>
           <View style={styles.stopJoin} />
           <View style={styles.stopRow}>
             <View style={styles.stopEnd} />
@@ -195,6 +245,22 @@ export default function Confirm() {
             </Text>
           </View>
         </View>
+
+        {/*
+          Where at the pickup. A landmark is a hundred people at a motor park;
+          "blue gate behind the church" is one. Optional, and short.
+        */}
+        <Text style={styles.sectionLabel}>{t(S.confirm.noteLabel)}</Text>
+        <TextInput
+          style={styles.noteInput}
+          value={note}
+          onChangeText={setNote}
+          placeholder={t(S.confirm.notePlaceholder)}
+          placeholderTextColor={c.muted}
+          accessibilityLabel={t(S.confirm.noteLabel)}
+          maxLength={PICKUP_NOTE_MAX}
+          returnKeyType="done"
+        />
 
         {/* The one dark surface in the app. */}
         <View style={styles.fareCard}>
@@ -309,7 +375,19 @@ const styles = StyleSheet.create({
   stopStart: { width: 10, height: 10, borderRadius: 5, borderWidth: 3, borderColor: c.action },
   stopEnd: { width: 10, height: 10, borderRadius: 2, backgroundColor: c.amber },
   stopJoin: { marginLeft: 4, width: 2, height: 14, backgroundColor: c.lineStrong },
-  stopText: { ...type.bodyStrong, color: c.ink, flexShrink: 1 },
+  stopText: { ...type.bodyStrong, color: c.ink, flexShrink: 1, flexGrow: 1 },
+  stopChange: { ...type.secondaryStrong, color: c.actionText },
+
+  noteInput: {
+    ...type.body,
+    color: c.ink,
+    minHeight: 48,
+    paddingHorizontal: space.lg,
+    borderRadius: radius.md,
+    backgroundColor: c.card,
+    borderWidth: 1.5,
+    borderColor: c.controlEdge,
+  },
 
   fareCard: {
     marginTop: space.md,

@@ -166,6 +166,41 @@ export const S = {
       "We could not work out where you are.",
       "Nous n'arrivons pas à déterminer où vous êtes.",
     ),
+
+    pickupFrom: p("Pickup: {place}", "Départ : {place}"),
+    change: p("Change", "Modifier"),
+    changePickup: p("Change where you are picked up", "Modifier le lieu de départ"),
+    setPickupOnMap: p("Set your pickup on the map", "Indiquer votre départ sur la carte"),
+    chooseOnMap: p("Choose on the map", "Choisir sur la carte"),
+    chooseOnMapWhy: p(
+      "For a place that isn't in the list",
+      "Pour un endroit qui n'est pas dans la liste",
+    ),
+  },
+
+  /** Moving the map under a pin to choose a place nobody has a name for. */
+  pick: {
+    titleDrop: p("Where are you going?", "Où allez-vous ?"),
+    titlePickup: p("Where should the taxi pick you up?", "Où le taxi doit-il vous prendre ?"),
+    hint: p(
+      "Move the map until the pin is on the spot.",
+      "Déplacez la carte jusqu'à ce que l'épingle soit sur l'endroit.",
+    ),
+    finding: p("Finding the name of this place…", "Recherche du nom de cet endroit…"),
+    near: p("Near {place}", "Près de {place}"),
+    outside: p(
+      "Fako Ride doesn't go here yet. Move the pin into Buea, Limbe, Tiko or Mutengene.",
+      "Fako Ride ne dessert pas encore cet endroit. Placez l'épingle à Buea, Limbe, Tiko ou Mutengene.",
+    ),
+    offline: p(
+      "No network. Move the map again in a moment.",
+      "Pas de réseau. Déplacez la carte à nouveau dans un instant.",
+    ),
+    goHere: p("Go here", "Aller ici"),
+    pickMeHere: p("Pick me up here", "Me prendre ici"),
+    back: p("Back", "Retour"),
+    myLocation: p("Go to my location", "Aller à ma position"),
+    pinLabel: p("The spot you are choosing", "L'endroit que vous choisissez"),
   },
 
   account: {
@@ -307,6 +342,13 @@ export const S = {
     womanDriver: p("Woman driver", "Femme au volant"),
     womanDriverOnly: p("Woman driver only", "Femme au volant uniquement"),
     findTaxi: p("Find me a taxi", "Trouvez-moi un taxi"),
+    changePickup: p("Change where you are picked up", "Modifier le lieu de départ"),
+    noteLabel: p("Where exactly? (optional)", "Où exactement ? (facultatif)"),
+    notePlaceholder: p("e.g. blue gate behind the church", "ex. portail bleu derrière l'église"),
+    outsideArea: p(
+      "That place is outside the area Fako Ride serves.",
+      "Cet endroit est en dehors de la zone desservie par Fako Ride.",
+    ),
 
     offline: p("No network. Try again in a moment.", "Pas de réseau. Réessayez dans un instant."),
     noFare: p(
@@ -440,6 +482,7 @@ export const S = {
 
     pickUp: p("PICK UP", "PRISE EN CHARGE"),
     drop: p("DROP", "DÉPOSE"),
+    herNote: p("She says: “{note}”", "Elle précise : « {note} »"),
     spareHelmet: p("Give her your spare helmet", "Donnez-lui votre casque de réserve"),
 
     iAmHere: p("I AM HERE", "JE SUIS ARRIVÉ"),

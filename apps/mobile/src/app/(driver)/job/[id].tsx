@@ -388,6 +388,10 @@ export default function Trip() {
 
         <View style={styles.legs}>
           <Leg label={t(S.job.pickUp)} place={trip.pickupLabel} zone={trip.from.name} />
+          {/* Until she is in the car, where at the pickup she said she is. */}
+          {trip.pickupNote && trip.status !== "IN_PROGRESS" && trip.status !== "COMPLETED" ? (
+            <Text style={styles.herNote}>{t(S.job.herNote, { note: trip.pickupNote })}</Text>
+          ) : null}
           <Leg label={t(S.job.drop)} place={trip.dropLabel} zone={trip.to.name} />
         </View>
 
@@ -557,6 +561,14 @@ const styles = StyleSheet.create({
   leg: { gap: 2 },
   legLabel: { ...type.label, color: c.muted },
   legPlace: { ...type.body, color: c.ink },
+  herNote: {
+    ...type.body,
+    color: c.ink,
+    fontStyle: "italic",
+    padding: space.md,
+    borderRadius: radius.md,
+    backgroundColor: c.amberTint,
+  },
   legZone: { ...type.secondary, color: c.muted },
 
   helmet: { ...type.secondary, color: c.hill },

@@ -32,11 +32,17 @@ import { emitToDriver, emitToRider, emitToTrip } from "../realtime";
 import { notify } from "../lib/push";
 import { oneAtATime } from "../lib/locks";
 import { logger } from "../lib/logger";
+import { haversineKm } from "./fare-math";
+
+/** Long enough for "the blue gate behind the Presbyterian church", short enough to read at a glance. */
+export const PICKUP_NOTE_MAX = 100;
 
 const createSchema = z.object({
   pickupLat: z.number(),
   pickupLng: z.number(),
   pickupLabel: z.string().trim().max(120).optional(),
+  /** Where exactly she is, in her words: "blue gate behind the church". */
+  pickupNote: z.string().trim().max(PICKUP_NOTE_MAX).optional(),
   toZone: z.string().min(2),
   dropLabel: z.string().trim().max(120).optional(),
   dropLat: z.number().optional(),
@@ -203,6 +209,22 @@ export function tripsRouter(): Router {
       const toZone = await prisma.zone.findUnique({ where: { code: body.toZone } });
       if (!toZone) throw new ApiError(404, "zone_not_found", "Unknown drop-off.");
 
+      // A drop-off picked on the map can be anywhere the map goes. The fare is
+      // the zone's, so a point miles past the zone would be carried there at
+      // the zone's price. The picker says so before she gets here; this is the
+      // check that holds when the app is wrong or old.
+      if (body.dropLat !== undefined && body.dropLng !== undefined) {
+        const km = haversineKm(
+          { lat: body.dropLat, lng: body.dropLng },
+          { lat: toZone.centroidLat, lng: toZone.centroidLng },
+        );
+        if (km > env.SERVICE_AREA_KM) {
+          throw new ApiError(422, "outside_service_area", "That drop-off is outside the area Fako Ride serves.", {
+            km: Math.round(km),
+          });
+        }
+      }
+
       const quote = await quoteZonePair({
         fromZoneId: fromZone.id,
         toZoneId: toZone.id,
@@ -233,6 +255,7 @@ export function tripsRouter(): Router {
             pickupLat: body.pickupLat,
             pickupLng: body.pickupLng,
             pickupLabel: body.pickupLabel ?? placeLabel(near?.landmark.name, fromZone.name),
+            pickupNote: body.pickupNote || null,
             dropLat: body.dropLat ?? toZone.centroidLat,
             dropLng: body.dropLng ?? toZone.centroidLng,
             dropLabel: body.dropLabel ?? toZone.name,
@@ -468,6 +491,9 @@ export function tripsRouter(): Router {
          */
         pickup: { lat: trip.pickupLat, lng: trip.pickupLng },
         drop: { lat: trip.dropLat, lng: trip.dropLng },
+        // Where at the pickup she is standing, in her words. Null when she
+        // left it blank.
+        pickupNote: trip.pickupNote,
         // Only the rider reads the PIN out; the driver types what he is told.
         pin: isRider ? trip.pin : undefined,
         // So the app asks once and then stops asking.

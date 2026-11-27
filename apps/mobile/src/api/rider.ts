@@ -88,6 +88,8 @@ export type Landmark = {
 };
 
 export type Resolved = {
+  /** False for a point the nearest zone is still too far from — outside Fako. */
+  inArea: boolean;
   zone: { code: string; name: string };
   /** "Checkpoint" or "Mile 17 Motor Park, Mile 17" — already de-duplicated. */
   label: string;
@@ -245,7 +247,13 @@ export type BookRequest = {
   pickupLat: number;
   pickupLng: number;
   pickupLabel?: string;
+  /** Where exactly she is waiting, in her words. */
+  pickupNote?: string;
   toZone: string;
+  /** Set when she chose the drop-off on the map rather than from the list. */
+  dropLat?: number;
+  dropLng?: number;
+  dropLabel?: string;
   paymentMethod: PaymentMethod;
   needsHelmet?: boolean;
   womanDriverOnly?: boolean;
