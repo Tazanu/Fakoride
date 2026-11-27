@@ -106,7 +106,14 @@ for (const port of PORTS) {
 }
 
 console.log(`Phone ${found.serial} is listening on ${PORTS.join(" and ")} down the cable.`);
-console.log("Press a in the Expo terminal to open the app.\n");
+// With expo-dev-client installed, `expo start` serves the development build —
+// the installed "Fako Ride" app, which draws the real map. Expo Go cannot load
+// MapLibre and shows the sketch; `npm run phone:go` still targets it.
+console.log(
+  process.argv.slice(2).includes("--go")
+    ? "Press a in the Expo terminal to open the app in Expo Go (sketch map only).\n"
+    : "Press a in the Expo terminal to open the installed development build (real map).\n",
+);
 
 // Everything after `npm run phone --` reaches expo, so `-- --clear` works.
 const passthrough = process.argv.slice(2);

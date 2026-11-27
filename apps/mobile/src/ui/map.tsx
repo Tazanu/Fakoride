@@ -26,7 +26,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { StyleSheet, View, type ViewStyle } from "react-native";
+import { Platform, StyleSheet, View, type ViewStyle } from "react-native";
 import Svg, { Circle, Path, Rect } from "react-native-svg";
 import { Asset } from "expo-asset";
 import { isRunningInExpoGo } from "expo";
@@ -34,8 +34,10 @@ import type { CameraRef, StyleSpecification } from "@maplibre/maplibre-react-nat
 import { S } from "@/content/strings";
 import { useT } from "@/ui/i18n";
 import { mapPalette, palette, radius, space } from "@/theme";
+import { CLOSE_ZOOM, frameView, type LatLng } from "./map-frame";
 import { fakoStyle } from "./map-style";
 import { Rise } from "./motion";
+import { WebMap } from "./web-map";
 
 const c = palette("light");
 const map = mapPalette;
@@ -43,7 +45,7 @@ const map = mapPalette;
 /** How far the sheet is pulled up over the map. Straight from the canvas. */
 const OVERLAP = 26;
 
-export type LatLng = { lat: number; lng: number };
+export type { LatLng };
 /** A place in the sketch, as a fraction of its width and height. */
 type SketchPoint = { x: number; y: number };
 
@@ -51,7 +53,8 @@ type MapLibreModule = typeof import("@maplibre/maplibre-react-native");
 
 /** The real map's library, or null where it cannot run. Resolved once. */
 const MapLibre: MapLibreModule | null = (() => {
-  if (isRunningInExpoGo()) return null;
+  // In a browser the map is MapLibre GL JS instead — see web-map.web.tsx.
+  if (Platform.OS === "web" || isRunningInExpoGo()) return null;
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     return require("@maplibre/maplibre-react-native") as MapLibreModule;
@@ -62,18 +65,7 @@ const MapLibre: MapLibreModule | null = (() => {
 })();
 
 /** Whether this build draws the real map. */
-export const hasRealMap = MapLibre !== null;
-
-/**
- * Buea, when we have nothing better.
- *
- * Never a silent fallback for a missing fix — the screens say "finding you"
- * in their own words. This is only so the map has somewhere to open.
- */
-const BUEA: LatLng = { lat: 4.1527, lng: 9.2415 };
-
-/** Close enough to read a junction, wide enough to see where you are going. */
-const CLOSE_ZOOM = 14.5;
+export const hasRealMap = MapLibre !== null || Platform.OS === "web";
 
 type PanelProps = {
   height: number;
@@ -92,7 +84,24 @@ type PanelProps = {
 };
 
 export function MapPanel(props: PanelProps) {
+  if (Platform.OS === "web") return <BrowserMap {...props} />;
   return MapLibre ? <RealMap {...props} lib={MapLibre} /> : <SketchMap {...props} />;
+}
+
+function BrowserMap({ height, here, driver, destination, children }: PanelProps) {
+  const t = useT();
+  return (
+    <WebMap
+      height={height}
+      here={here}
+      driver={driver}
+      destination={destination}
+      label={t(S.signIn.mapOfArea)}
+      bottomInset={OVERLAP + space.sm}
+    >
+      {children}
+    </WebMap>
+  );
 }
 
 function RealMap({ height, here, driver, destination, children, lib }: PanelProps & { lib: MapLibreModule }) {
@@ -130,21 +139,8 @@ function RealMap({ height, here, driver, destination, children, lib }: PanelProp
    */
   const points = [here, driver, destination].filter(Boolean) as LatLng[];
   const key = JSON.stringify(points);
-  const view = useMemo(() => {
-    if (points.length === 0) return { centre: BUEA, zoom: CLOSE_ZOOM };
-    const lats = points.map((p) => p.lat);
-    const lngs = points.map((p) => p.lng);
-    const centre = {
-      lat: (Math.min(...lats) + Math.max(...lats)) / 2,
-      lng: (Math.min(...lngs) + Math.max(...lngs)) / 2,
-    };
-    const span = Math.max(Math.max(...lats) - Math.min(...lats), Math.max(...lngs) - Math.min(...lngs));
-    if (span < 0.004) return { centre, zoom: CLOSE_ZOOM };
-    // Each zoom level halves what fits: 0.008 degrees is about a kilometre
-    // here, which wants roughly zoom 14.
-    return { centre, zoom: Math.max(11.5, Math.min(CLOSE_ZOOM, Math.log2(0.36 / span))) };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const view = useMemo(() => frameView(points), [key]);
 
   /**
    * Keep up with what we learn. The first render usually has no fix yet, and
