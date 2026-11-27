@@ -72,8 +72,8 @@ later are never overwritten.
 ## 5. Render
 
 1. Dashboard → **New → Blueprint** → choose the **Fakoride** repository, branch
-   **main**. It reads `render.yaml` and creates three things: the API, its Redis,
-   and the ops console.
+   **main**. It reads `render.yaml` and creates four things: the API, its Redis,
+   the ops console, and the rider app for browsers (`fako-ride-web`, see below).
 2. Paste the same Neon address into `DATABASE_URL`.
 3. Leave the Orange and Fapshi fields empty until steps 6 and 7.
 4. Fill in two phone numbers:
@@ -92,7 +92,27 @@ production it refuses to run with no real SMS or no real payments, because both
 would fail silently in front of real people.
 
 **If Render gives the API a different address** than `fako-ride-api.onrender.com`,
-tell me — it appears twice in `render.yaml` and twice in `apps/mobile/eas.json`.
+tell me — it appears three times in `render.yaml` and twice in `apps/mobile/eas.json`.
+
+### The rider app in a browser — "Fako Ride Lite"
+
+`fako-ride-web` is the same rider app, built for the web and served free from
+`https://fako-ride-web.onrender.com`. Nobody has to install anything from a
+store: they open the link, and Chrome offers **Add to home screen** / **Install
+app**, which puts Fako Ride beside their other apps. After the first visit the
+app and the Fako map are kept on the phone, so it still opens with no signal
+(booking, of course, needs the network).
+
+- It needs nothing filled in. Its one setting, `EXPO_PUBLIC_API_URL`, is already
+  the API's address.
+- The API only answers browsers from that one address (`CORS_ORIGINS` on the API).
+  **If Render gives the web app a different address**, change `CORS_ORIGINS` on
+  the API to match, or every screen will say there is no network.
+- Location in a browser only works over `https://`, which Render gives you.
+
+**It worked when** `https://fako-ride-web.onrender.com` on a phone shows the
+welcome screen, signing in and booking work, and Chrome's menu offers to install
+the app.
 
 ## 6. Sign-in texts — when Orange's keys arrive
 
