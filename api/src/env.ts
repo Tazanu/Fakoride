@@ -94,6 +94,11 @@ const schema = z.object({
    * they always were, and the app draws a straight line. Never an error: a
    * missing or sick OSRM must not stop a single ride.
    */
+  /**
+   * Where riders open the app in a browser (fako-ride-web). The public price
+   * page links its "Book a taxi" button here; empty, the button is left out.
+   */
+  WEB_APP_URL: z.string().default(""),
   OSRM_URL: z
     .string()
     .default("")

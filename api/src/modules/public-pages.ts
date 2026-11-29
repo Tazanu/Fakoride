@@ -20,13 +20,15 @@ import { Router, type Request, type Response } from "express";
 import { env } from "../env";
 import { LEGAL, type LegalText } from "../content/legal";
 import { escapeHtml } from "./share-page";
+import { asyncHandler } from "../lib/http";
+import { pricesHandler } from "./prices-page";
 
-type Lang = "en" | "fr";
+export type Lang = "en" | "fr";
 
 /** Where the privacy page tells people to write. One place, so the pages agree with it. */
 export const PRIVACY_EMAIL = "privacy@fakoride.cm";
 
-function langOf(req: Request): Lang {
+export function langOf(req: Request): Lang {
   const asked = typeof req.query.lang === "string" ? req.query.lang : null;
   if (asked === "fr" || asked === "en") return asked;
   return req.acceptsLanguages("en", "fr") === "fr" ? "fr" : "en";
@@ -49,18 +51,32 @@ const STYLE = `
   .foot{margin-top:32px;padding-top:16px;border-top:1px solid #DDE3E0}
 `;
 
-function page(lang: Lang, title: string, path: string, body: string): string {
+export function page(
+  lang: Lang,
+  title: string,
+  path: string,
+  body: string,
+  opts: {
+    /** Kept on the language switch, e.g. "from=MOLYKO", so switching does not lose the choice. */
+    query?: string;
+    /** For search results: what the page is, in a sentence. */
+    description?: string;
+    extraStyle?: string;
+  } = {},
+): string {
   const other: Lang = lang === "fr" ? "en" : "fr";
+  const switchHref = `${path}?${opts.query ? `${opts.query}&` : ""}lang=${other}`;
   return `<!doctype html>
 <html lang="${lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(title)} — Fako Ride</title>
-<style>${STYLE}</style>
+${opts.description ? `<meta name="description" content="${escapeHtml(opts.description)}">` : ""}
+<style>${STYLE}${opts.extraStyle ?? ""}</style>
 </head>
 <body><main>
-<div class="top"><span class="brand">Fako Ride</span><a href="${escapeHtml(path)}?lang=${other}" hreflang="${other}">${other === "fr" ? "Français" : "English"}</a></div>
+<div class="top"><span class="brand">Fako Ride</span><a href="${escapeHtml(switchHref)}" hreflang="${other}">${other === "fr" ? "Français" : "English"}</a></div>
 ${body}
 <p class="foot muted"><a href="/legal/terms?lang=${lang}">${lang === "fr" ? "Conditions" : "Terms"}</a> · <a href="/legal/privacy?lang=${lang}">${lang === "fr" ? "Confidentialité" : "Privacy"}</a> · <a href="/legal/delete-account?lang=${lang}">${lang === "fr" ? "Supprimer mon compte" : "Delete my account"}</a></p>
 </main></body>
@@ -216,6 +232,9 @@ export function publicPagesRouter(): Router {
   router.get("/legal/delete-account", (req, res) => {
     html(res, renderDeleteAccountPage(langOf(req), env.SUPPORT_PHONE || null));
   });
+
+  // Every fixed price, for anyone — see prices-page.ts.
+  router.get("/prices", asyncHandler(pricesHandler));
 
   return router;
 }

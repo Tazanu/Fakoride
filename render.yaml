@@ -78,6 +78,9 @@ services:
       # Render gives the web app a different address, change this to match.
       - key: CORS_ORIGINS
         value: https://fako-ride-web.onrender.com
+      # The public price list (/prices) links "Book a taxi" here.
+      - key: WEB_APP_URL
+        value: https://fako-ride-web.onrender.com
 
       # Road routes and arrival times, from fako-ride-osrm below, over Render's
       # private network. If that service is ever removed, delete this too and
