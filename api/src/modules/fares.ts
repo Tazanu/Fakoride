@@ -139,14 +139,17 @@ export function faresRouter(config: { mobileDiscountXaf: number }): Router {
       const toZone = await prisma.zone.findUnique({ where: { code: q.toZone } });
       if (!toZone) throw new ApiError(404, "zone_not_found", "Unknown drop-off zone.");
 
-      res.json(
-        await quoteZonePair({
+      res.json({
+        ...(await quoteZonePair({
           fromZoneId,
           toZoneId: toZone.id,
           vehicleType: q.vehicleType,
           mobileDiscountXaf: config.mobileDiscountXaf,
-        }),
-      );
+        })),
+        // Where a drop-off chosen from the list is taken to: the zone's middle.
+        // The confirm screen draws the route there before she books.
+        toCentroid: { lat: toZone.centroidLat, lng: toZone.centroidLng },
+      });
     }),
   );
 

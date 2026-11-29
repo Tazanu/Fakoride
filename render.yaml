@@ -79,6 +79,15 @@ services:
       - key: CORS_ORIGINS
         value: https://fako-ride-web.onrender.com
 
+      # Road routes and arrival times, from fako-ride-osrm below, over Render's
+      # private network. If that service is ever removed, delete this too and
+      # the API goes back to straight-line estimates — nothing breaks.
+      - key: OSRM_URL
+        fromService:
+          type: pserv
+          name: fako-ride-osrm
+          property: hostport
+
       # Who is texted the moment somebody presses Get help: your own phone, and
       # anybody else on call. Comma-separated, like +237670000000,+237680000000.
       # The API refuses to start with this empty — an alarm that reaches only a
@@ -152,6 +161,20 @@ services:
       - path: /sw.js
         name: Cache-Control
         value: no-cache
+
+  # Road routing (OSRM) over Fako's roads: the route line on every map, real
+  # arrival times, and which driver is nearest by road rather than as the crow
+  # flies. Private: only the API can reach it. The build downloads
+  # OpenStreetMap's Cameroon extract and prepares Fako's roads — see
+  # osrm/Dockerfile. Render's private services have no free plan; starter is
+  # the smallest, and Fako's graph fits in it with room to spare.
+  - type: pserv
+    name: fako-ride-osrm
+    runtime: docker
+    rootDir: osrm
+    dockerfilePath: ./Dockerfile
+    region: frankfurt
+    plan: starter
 
   # Codes, positions and live offers: short-lived by design, so nothing here
   # needs to survive a restart. Reachable only from the API, never the internet.

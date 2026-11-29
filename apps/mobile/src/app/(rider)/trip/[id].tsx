@@ -52,6 +52,7 @@ import {
 import { useRiderRealtime } from "@/realtime/RiderRealtime";
 import { findMe, useLivePosition } from "@/ui/position";
 import { MapPanel, MapPill, Sheet } from "@/ui/map";
+import { useTripRoute } from "@/ui/use-trip-route";
 import { Face, useTripFace } from "@/ui/trip-face";
 import { RateRide } from "@/ui/rate-ride";
 import { S } from "@/content/strings";
@@ -203,6 +204,17 @@ export default function Trip() {
     return () => clearInterval(every);
   }, [fareWaiting, load]);
 
+  /**
+   * The road: the taxi coming to her, then the ride itself. Drawn on the map
+   * and turned into minutes, re-asked as his position comes down the socket.
+   */
+  const routable = trip?.status === "ACCEPTED" || trip?.status === "ARRIVED" || trip?.status === "IN_PROGRESS";
+  const route = useTripRoute(
+    routable && id ? () => trips.route(id) : null,
+    trip?.status ?? "",
+    driverPosition ? `${driverPosition.lat},${driverPosition.lng}` : "",
+  );
+
   async function payAgain() {
     if (!id) return;
     setPaying(true);
@@ -297,6 +309,14 @@ export default function Trip() {
     trip.status === "CANCELLED_BY_DRIVER" ||
     trip.status === "CANCELLED_BY_OPS";
   const driver = trip.driver;
+  const minutes =
+    route && !over
+      ? route.leg === "to_pickup" && trip.status === "ACCEPTED"
+        ? t(S.trip.arrivesIn, { n: route.minutes })
+        : route.leg === "to_drop"
+          ? t(S.trip.dropIn, { n: route.minutes })
+          : null
+      : null;
 
   return (
     <ScrollView
@@ -308,6 +328,7 @@ export default function Trip() {
         here={where}
         driver={driver && !over ? driverPosition : null}
         destination={over ? null : trip.drop}
+        route={over ? null : route?.line}
         sketch={{ here: { x: 0.5, y: 0.44 }, ...(driver && !over ? { driver: { x: 0.3, y: 0.74 } } : {}) }}
       >
         <View style={[styles.pillWrap, { top: insets.top + space.sm }]}>
@@ -341,6 +362,9 @@ export default function Trip() {
         {searching ? (
           <Text style={styles.waiting}>{t(S.trip.usuallyQuick)}</Text>
         ) : null}
+
+        {/* How long, by road — the number she is actually waiting on. */}
+        {minutes ? <Text style={styles.minutes}>{minutes}</Text> : null}
 
         {trip.status === "NO_DRIVER_FOUND" ? (
           <Text style={styles.waiting}>{t(S.trip.noTaxiTook)}</Text>
@@ -691,6 +715,7 @@ const styles = StyleSheet.create({
   pinWarn: { ...type.secondary, color: c.inkSoft, textAlign: "center" },
 
   waiting: { ...type.bodyPlain, color: c.inkSoft },
+  minutes: { ...type.bodyStrong, color: c.ink, marginBottom: space.sm },
 
   driverRow: { flexDirection: "row", alignItems: "center", gap: space.md },
   nameRow: { flexDirection: "row", alignItems: "center", gap: space.sm },

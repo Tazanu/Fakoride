@@ -14,6 +14,8 @@ export type WebMapProps = {
   here?: LatLng | null;
   driver?: LatLng | null;
   destination?: LatLng | null;
+  /** The road to draw, as [lng, lat] pairs. */
+  route?: [number, number][] | null;
   label: string;
   /** How far the sheet below covers the map's bottom edge, in px. */
   bottomInset: number;

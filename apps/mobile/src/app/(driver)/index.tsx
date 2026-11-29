@@ -440,10 +440,14 @@ function OfferCard({
     };
   }, [offer.tripId, offer.expiresInSeconds]);
 
+  // Minutes by road when the server could route it — that is what he weighs.
+  // Distance as the crow flies otherwise, as before.
   const away =
-    offer.pickupDistanceM < 1000
-      ? t(S.driver.metresAway, { n: Math.round(offer.pickupDistanceM / 10) * 10 })
-      : t(S.driver.kmAway, { n: (offer.pickupDistanceM / 1000).toFixed(1) });
+    offer.pickupMinutes != null
+      ? t(S.driver.minAway, { n: offer.pickupMinutes })
+      : offer.pickupDistanceM < 1000
+        ? t(S.driver.metresAway, { n: Math.round(offer.pickupDistanceM / 10) * 10 })
+        : t(S.driver.kmAway, { n: (offer.pickupDistanceM / 1000).toFixed(1) });
 
   return (
     <View style={styles.offer}>

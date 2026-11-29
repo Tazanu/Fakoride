@@ -43,6 +43,7 @@ import { useT, type Phrase } from "@/ui/i18n";
 import { keyboardBehavior, useScrollPastKeyboard } from "@/ui/keyboard";
 import { MapPanel } from "@/ui/map";
 import { useLivePosition } from "@/ui/position";
+import { useTripRoute } from "@/ui/use-trip-route";
 
 const c = palette("light");
 
@@ -240,6 +241,13 @@ export default function Trip() {
     pushPosition(mine.lat, mine.lng);
   }, [live, mine]);
 
+  /** His road: to her pickup, then to where she is going. Drawn, and in minutes. */
+  const route = useTripRoute(
+    live && id ? () => trips.route(id) : null,
+    status ?? "",
+    mine ? `${mine.lat},${mine.lng}` : "",
+  );
+
   async function step(fn: () => Promise<unknown>) {
     setBusy(true);
     setError(null);
@@ -349,6 +357,12 @@ export default function Trip() {
         keyboardShouldPersistTaps="handled"
       >
         <Text style={styles.stage}>{t(stageLine(trip.status))}</Text>
+        {route && trip.status === "ACCEPTED" && route.leg === "to_pickup" ? (
+          <Text style={styles.minutes}>{t(S.job.minToHer, { n: route.minutes })}</Text>
+        ) : null}
+        {route && trip.status === "IN_PROGRESS" && route.leg === "to_drop" ? (
+          <Text style={styles.minutes}>{t(S.job.minToDrop, { n: route.minutes })}</Text>
+        ) : null}
 
         {/*
           Where he is and where he is heading: her pickup until she is in the
@@ -360,6 +374,7 @@ export default function Trip() {
               height={MAP_HEIGHT}
               here={mine}
               destination={trip.status === "IN_PROGRESS" ? trip.drop : trip.pickup}
+              route={route?.line}
             />
           </View>
         ) : null}
@@ -537,6 +552,7 @@ const styles = StyleSheet.create({
   page: { paddingHorizontal: space.lg, gap: space.md },
 
   stage: { ...type.title, color: c.ink },
+  minutes: { ...type.bodyStrong, color: c.inkSoft },
 
   mapCard: { borderRadius: radius.md, overflow: "hidden", borderWidth: 1, borderColor: c.line },
 

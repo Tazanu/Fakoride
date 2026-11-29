@@ -16,8 +16,28 @@ import { logger } from "../lib/logger";
 import { clearDriverPosition, freshDriverIds, nearbyDriverIds } from "../lib/presence";
 import { emitToDriver, emitToRider } from "../realtime";
 import { francs, notify } from "../lib/push";
+import { roadMinutesTo } from "./routing";
 
-export type Candidate = { driverId: string; distanceM: number };
+export type Candidate = {
+  driverId: string;
+  /** As the crow flies. */
+  distanceM: number;
+  lat: number;
+  lng: number;
+  /** By road, when OSRM could say; null otherwise. */
+  pickupMinutes: number | null;
+};
+
+/**
+ * How many of the nearest drivers to compare by road.
+ *
+ * Straight-line nearest is wrong on the mountain: a bike 600 m away across the
+ * valley can be ten minutes round by road while one 900 m away on the same
+ * street is two. So the few nearest as the crow flies are re-ordered by road
+ * time. A handful is enough — the twentieth-nearest bike is not going to win —
+ * and keeps it to one quick OSRM call.
+ */
+const ROAD_RANK_POOL = 5;
 
 /**
  * How many drivers to pull out of Redis before asking Postgres about them.
@@ -89,17 +109,42 @@ export async function findCandidates(opts: {
 
   // The rider's preferences narrow the pool but never make somebody a ghost —
   // a driver with no spare helmet is still a perfectly good driver.
-  return nearby
-    .filter((c) => {
-      const driver = liveById.get(c.driverId);
-      if (!driver) return false;
-      if (!fresh.has(c.driverId)) return false;
-      if (occupied.has(c.driverId)) return false;
-      if (opts.requireSpareHelmet && !driver.hasSpareHelmet) return false;
-      if (opts.requireWomanDriver && driver.gender !== "WOMAN") return false;
-      return true;
+  const eligible = nearby.filter((c) => {
+    const driver = liveById.get(c.driverId);
+    if (!driver) return false;
+    if (!fresh.has(c.driverId)) return false;
+    if (occupied.has(c.driverId)) return false;
+    if (opts.requireSpareHelmet && !driver.hasSpareHelmet) return false;
+    if (opts.requireWomanDriver && driver.gender !== "WOMAN") return false;
+    return true;
+  });
+
+  return (await byRoad(eligible, { lat: opts.lat, lng: opts.lng })).slice(0, limit);
+}
+
+/**
+ * The nearest few, re-ordered by how long each would take by road.
+ *
+ * Without OSRM every time is null and the straight-line order stands, exactly
+ * as before. A driver OSRM cannot route goes after those it can, never dropped.
+ */
+async function byRoad(
+  drivers: { driverId: string; distanceM: number; lat: number; lng: number }[],
+  pickup: { lat: number; lng: number },
+): Promise<Candidate[]> {
+  const head = drivers.slice(0, ROAD_RANK_POOL);
+  const minutes = await roadMinutesTo(head, pickup);
+  const ranked = head
+    .map((d, i) => ({ ...d, pickupMinutes: minutes[i] ?? null, order: i }))
+    .sort((a, b) => {
+      if (a.pickupMinutes === null && b.pickupMinutes === null) return a.order - b.order;
+      if (a.pickupMinutes === null) return 1;
+      if (b.pickupMinutes === null) return -1;
+      return a.pickupMinutes - b.pickupMinutes || a.order - b.order;
     })
-    .slice(0, limit);
+    .map(({ order: _order, ...c }) => c);
+  const tail = drivers.slice(ROAD_RANK_POOL).map((d) => ({ ...d, pickupMinutes: null }));
+  return [...ranked, ...tail];
 }
 
 /** The statuses in which a driver has somebody to pick up or somebody in the car. */
@@ -187,6 +232,9 @@ export async function offerToNextDriver(tripId: string): Promise<boolean> {
     pickupNote: trip.pickupNote,
     dropLabel: trip.dropLabel,
     pickupDistanceM: Math.round(candidate.distanceM),
+    // By road, when OSRM could say. "4 min away" is what he decides on;
+    // "1.2 km" across the valley can be twice that.
+    pickupMinutes: candidate.pickupMinutes,
     paymentMethod: trip.paymentMethod,
     // He has already been filtered for it, but he still has to remember to
     // hand it over when he gets there.

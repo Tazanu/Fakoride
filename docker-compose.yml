@@ -44,5 +44,18 @@ services:
       timeout: 5s
       retries: 20
 
+  osrm:
+    # Road routes and arrival times. Optional, so it is not started by a plain
+    # `docker compose up -d`: without it the API uses the straight-line
+    # estimate, exactly as before. The first build downloads OpenStreetMap's
+    # Cameroon extract (~225 MB) and prepares Fako's roads.
+    #
+    #   docker compose up -d osrm      then in api/.env: OSRM_URL=http://localhost:5000
+    build: ./osrm
+    container_name: fako-osrm
+    ports:
+      - "5000:5000"
+    profiles: ["routing"]
+
 volumes:
   fako-pgdata:

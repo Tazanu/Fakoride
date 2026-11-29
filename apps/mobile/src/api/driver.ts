@@ -8,6 +8,7 @@
 
 import { api, setToken } from "./client";
 import type { DriverStatus, Fare } from "./session";
+import type { TripRoute } from "./rider";
 
 // --- shared shapes ----------------------------------------------------------
 
@@ -113,6 +114,8 @@ export type TripOffer = {
   pickupNote: string | null;
   dropLabel: string;
   pickupDistanceM: number;
+  /** Minutes to her by road, when the server could route it. */
+  pickupMinutes: number | null;
   paymentMethod: PaymentMethod;
   needsHelmet: boolean;
   expiresInSeconds: number;
@@ -150,6 +153,9 @@ export type TripDetail = {
 
 export const trips = {
   get: (id: string) => api.get<TripDetail>(`/trips/${id}`),
+
+  /** The road right now: to her pickup, then to where she is going. */
+  route: (id: string) => api.get<TripRoute>(`/trips/${id}/route`),
 
   list: (limit = 20) => api.get<{ trips: unknown[]; nextBefore: string | null }>(`/trips?limit=${limit}`),
 

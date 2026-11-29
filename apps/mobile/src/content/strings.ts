@@ -343,6 +343,7 @@ export const S = {
     womanDriverOnly: p("Woman driver only", "Femme au volant uniquement"),
     findTaxi: p("Find me a taxi", "Trouvez-moi un taxi"),
     changePickup: p("Change where you are picked up", "Modifier le lieu de départ"),
+    aboutTrip: p("About {n} min · {km} km", "Environ {n} min · {km} km"),
     noteLabel: p("Where exactly? (optional)", "Où exactement ? (facultatif)"),
     notePlaceholder: p("e.g. blue gate behind the church", "ex. portail bleu derrière l'église"),
     outsideArea: p(
@@ -409,6 +410,7 @@ export const S = {
     payPhone: p("by phone", "par téléphone"),
     metresAway: p("{n} m away", "à {n} m"),
     kmAway: p("{n} km away", "à {n} km"),
+    minAway: p("{n} min away", "à {n} min"),
     decline: p("Decline", "Refuser"),
     leaveRide: p("Leave this ride", "Laisser cette course"),
     accept: p("Accept ride", "Accepter la course"),
@@ -483,6 +485,8 @@ export const S = {
     pickUp: p("PICK UP", "PRISE EN CHARGE"),
     drop: p("DROP", "DÉPOSE"),
     herNote: p("She says: “{note}”", "Elle précise : « {note} »"),
+    minToHer: p("About {n} min to her", "Environ {n} min jusqu'à elle"),
+    minToDrop: p("About {n} min to the drop-off", "Environ {n} min jusqu'à la dépose"),
     spareHelmet: p("Give her your spare helmet", "Donnez-lui votre casque de réserve"),
 
     iAmHere: p("I AM HERE", "JE SUIS ARRIVÉ"),
@@ -654,6 +658,9 @@ export const S = {
       "Fako Ride a mis fin à cette course car elle ne pouvait pas avoir lieu. Rien ne vous a été facturé. Vous pouvez réserver à nouveau.",
     ),
     over: p("This ride is over", "Cette course est terminée"),
+
+    arrivesIn: p("Your taxi is about {n} min away", "Votre taxi est à environ {n} min"),
+    dropIn: p("About {n} min to your drop-off", "Environ {n} min jusqu'à votre destination"),
 
     usuallyQuick: p(
       "Usually under 4 minutes on this road.",

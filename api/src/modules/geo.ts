@@ -12,6 +12,7 @@ import { prisma } from "../lib/prisma";
 import { env } from "../env";
 import { ApiError, asyncHandler } from "../lib/http";
 import { haversineKm } from "./fare-math";
+import { roadRoute } from "./routing";
 
 export type ResolvedZone = { id: string; code: string; name: string; centroidLat: number; centroidLng: number; elevationM: number };
 
@@ -130,6 +131,35 @@ export function geoRouter(): Router {
           ? { name: near.landmark.name, distanceKm: near.distanceKm, lat: near.landmark.lat, lng: near.landmark.lng }
           : null,
       });
+    }),
+  );
+
+  /**
+   * The road between two points, for the confirm screen's preview.
+   *
+   * Only inside the area Fako Ride serves: this asks the routing server for
+   * work, and it is not a free router for anywhere in Cameroon.
+   */
+  router.get(
+    "/route",
+    asyncHandler(async (req, res) => {
+      const q = z
+        .object({
+          fromLat: z.coerce.number(),
+          fromLng: z.coerce.number(),
+          toLat: z.coerce.number(),
+          toLng: z.coerce.number(),
+        })
+        .parse(req.query);
+      const from = { lat: q.fromLat, lng: q.fromLng };
+      const to = { lat: q.toLat, lng: q.toLng };
+      for (const p of [from, to]) {
+        const zone = await resolveZoneForPoint(p.lat, p.lng);
+        if (haversineKm(p, { lat: zone.centroidLat, lng: zone.centroidLng }) > env.SERVICE_AREA_KM) {
+          throw new ApiError(422, "outside_service_area", "That place is outside the area Fako Ride serves.");
+        }
+      }
+      res.json(await roadRoute(from, to));
     }),
   );
 

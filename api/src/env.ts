@@ -89,6 +89,22 @@ const schema = z.object({
    */
   PUBLIC_API_URL: z.string().url().default("http://localhost:4000"),
   /**
+   * Where the OSRM routing server answers, e.g. http://localhost:5000. Empty:
+   * no road routing — distances and times are the straight-line estimate, as
+   * they always were, and the app draws a straight line. Never an error: a
+   * missing or sick OSRM must not stop a single ride.
+   */
+  OSRM_URL: z
+    .string()
+    .default("")
+    // Render hands a private service over as "host:port", with no scheme.
+    .transform((v) => (v && !/^https?:\/\//.test(v) ? `http://${v}` : v)),
+  /**
+   * OSRM times assume clear roads. Buea's are not; this scales them. 1.3 is a
+   * desk guess — replace it with what a stopwatch on the Molyko corridor says.
+   */
+  ROUTE_TRAFFIC_FACTOR: z.coerce.number().positive().default(1.3),
+  /**
    * How a person reaches a person. Shown on the app's Help screen, and the
    * privacy page tells people to call it, so it lives here rather than in the
    * app — it can change without anybody installing an update. Unset, the Help

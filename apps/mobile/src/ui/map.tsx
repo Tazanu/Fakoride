@@ -35,6 +35,7 @@ import { S } from "@/content/strings";
 import { useT } from "@/ui/i18n";
 import { mapPalette, palette, radius, space } from "@/theme";
 import { CLOSE_ZOOM, frameView, type LatLng } from "./map-frame";
+import { ROUTE_CASING_PAINT, ROUTE_LAYOUT, ROUTE_LINE_PAINT, routeFeature } from "./route-style";
 import { fakoStyle } from "./map-style";
 import { Rise } from "./motion";
 import { WebMap } from "./web-map";
@@ -76,6 +77,12 @@ type PanelProps = {
   /** Where she is going. The amber pin. */
   destination?: LatLng | null;
   /**
+   * The road between them, as [lng, lat] pairs — from the API's routing. A
+   * straight two-point line when routing could only estimate; nothing at all
+   * when there is no route yet.
+   */
+  route?: [number, number][] | null;
+  /**
    * Where the sketch puts things, for builds without the real map. Fractions
    * of the panel, chosen per screen so each composition reads as before.
    */
@@ -88,7 +95,7 @@ export function MapPanel(props: PanelProps) {
   return MapLibre ? <RealMap {...props} lib={MapLibre} /> : <SketchMap {...props} />;
 }
 
-function BrowserMap({ height, here, driver, destination, children }: PanelProps) {
+function BrowserMap({ height, here, driver, destination, route, children }: PanelProps) {
   const t = useT();
   return (
     <WebMap
@@ -96,6 +103,7 @@ function BrowserMap({ height, here, driver, destination, children }: PanelProps)
       here={here}
       driver={driver}
       destination={destination}
+      route={route}
       label={t(S.signIn.mapOfArea)}
       bottomInset={OVERLAP + space.sm}
     >
@@ -132,9 +140,9 @@ export function useNativeFakoStyle(): StyleSpecification | null {
 /** The native map library, for the picker. Null where only the sketch can draw. */
 export const nativeMapLibre = MapLibre;
 
-function RealMap({ height, here, driver, destination, children, lib }: PanelProps & { lib: MapLibreModule }) {
+function RealMap({ height, here, driver, destination, route, children, lib }: PanelProps & { lib: MapLibreModule }) {
   // MapView, not Map: the library's name would shadow JavaScript's own Map.
-  const { Camera, Map: MapView, Marker } = lib;
+  const { Camera, Map: MapView, Marker, GeoJSONSource, Layer } = lib;
   const t = useT();
   const style = useNativeFakoStyle();
 
@@ -177,6 +185,14 @@ function RealMap({ height, here, driver, destination, children, lib }: PanelProp
           scaleBar={false}
         >
           <Camera ref={camera} initialViewState={{ center: [view.centre.lng, view.centre.lat], zoom: view.zoom }} />
+
+          {/* The road, under the pins: a white casing, then the route colour. */}
+          {route && route.length >= 2 ? (
+            <GeoJSONSource id="route" data={routeFeature(route)}>
+              <Layer id="route-casing" type="line" layout={ROUTE_LAYOUT} paint={ROUTE_CASING_PAINT} />
+              <Layer id="route-line" type="line" layout={ROUTE_LAYOUT} paint={ROUTE_LINE_PAINT} />
+            </GeoJSONSource>
+          ) : null}
 
           {destination ? (
             <Marker lngLat={[destination.lng, destination.lat]}>

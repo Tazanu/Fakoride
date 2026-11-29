@@ -33,6 +33,8 @@ import { notify } from "../lib/push";
 import { oneAtATime } from "../lib/locks";
 import { logger } from "../lib/logger";
 import { haversineKm } from "./fare-math";
+import { roadRoute } from "./routing";
+import { driverPosition } from "../lib/presence";
 
 /** Long enough for "the blue gate behind the Presbyterian church", short enough to read at a glance. */
 export const PICKUP_NOTE_MAX = 100;
@@ -448,6 +450,69 @@ export function tripsRouter(): Router {
               select: { id: true, status: true, pickupLabel: true, dropLabel: true },
             });
       res.json({ trip });
+    }),
+  );
+
+  /**
+   * The road this ride is on right now, and how long it will take.
+   *
+   * Which road depends on where the ride is: the taxi coming to her before
+   * pickup, the taxi carrying her to the drop-off after. Before a driver is
+   * found, the whole journey as a preview. The rider and her driver may ask;
+   * both screens call it again as the taxi moves, which the routing cache
+   * absorbs.
+   *
+   * `leg` says which of those it is, so a screen can say "arrives in 4 min" or
+   * "drop-off in 9 min" rather than an unlabelled number.
+   */
+  router.get(
+    "/:id/route",
+    requireAuth(),
+    asyncHandler(async (req, res) => {
+      const trip = await prisma.trip.findUnique({
+        where: { id: param(req, "id") },
+        select: {
+          riderId: true,
+          status: true,
+          vehicleType: true,
+          pickupLat: true,
+          pickupLng: true,
+          dropLat: true,
+          dropLng: true,
+          driverId: true,
+          driver: { select: { userId: true } },
+          toZone: { select: { centroidLat: true, centroidLng: true } },
+        },
+      });
+      if (!trip) throw new ApiError(404, "no_trip", "That trip does not exist.");
+      const isRider = trip.riderId === req.user!.sub;
+      const isDriver = trip.driver?.userId === req.user!.sub;
+      if (!isRider && !isDriver && req.user!.role !== "ADMIN") {
+        throw new ApiError(403, "not_yours", "That trip is not yours.");
+      }
+
+      const pickup = { lat: trip.pickupLat, lng: trip.pickupLng };
+      const drop = {
+        lat: trip.dropLat ?? trip.toZone.centroidLat,
+        lng: trip.dropLng ?? trip.toZone.centroidLng,
+      };
+      const taxi = trip.driverId ? await driverPosition(trip.driverId, trip.vehicleType) : null;
+
+      let leg: "to_pickup" | "to_drop" | "journey";
+      let from = pickup;
+      let to = drop;
+      if ((trip.status === "ACCEPTED" || trip.status === "ARRIVED") && taxi) {
+        leg = "to_pickup";
+        from = taxi;
+        to = pickup;
+      } else if (trip.status === "IN_PROGRESS") {
+        leg = "to_drop";
+        from = taxi ?? pickup;
+      } else {
+        leg = "journey";
+      }
+
+      res.json({ leg, ...(await roadRoute(from, to)) });
     }),
   );
 

@@ -103,6 +103,13 @@ export const geo = {
   resolve: (lat: number, lng: number) =>
     api.get<Resolved>(`/geo/resolve?lat=${lat}&lng=${lng}`, { anonymous: true }),
 
+  /** The road between two points, for the confirm screen's preview. */
+  route: (from: { lat: number; lng: number }, to: { lat: number; lng: number }) =>
+    api.get<RouteInfo>(
+      `/geo/route?fromLat=${from.lat}&fromLng=${from.lng}&toLat=${to.lat}&toLng=${to.lng}`,
+      { anonymous: true },
+    ),
+
   /**
    * Find a place by what people call it.
    *
@@ -141,7 +148,23 @@ export type Quote = {
   mobilePriceXaf: number;
   hillFare: boolean;
   source: "FIELD" | "FORMULA";
+  /** The middle of the drop-off zone: where a list-chosen drop-off is taken. */
+  toCentroid: { lat: number; lng: number };
 };
+
+/**
+ * A road route from the API. `line` is [lng, lat] pairs for the map. `source`
+ * is "estimate" when routing could only draw a straight line and guess.
+ */
+export type RouteInfo = {
+  km: number;
+  minutes: number;
+  line: [number, number][];
+  source: "osrm" | "estimate";
+};
+
+/** A trip's route right now: the taxi coming, the ride itself, or a preview. */
+export type TripRoute = RouteInfo & { leg: "to_pickup" | "to_drop" | "journey" };
 
 /** One row of the price list from where she is standing. */
 export type FareFrom = {
@@ -275,6 +298,9 @@ export const trips = {
     }>("/trips", body),
 
   get: (id: string) => api.get<TripDetail>(`/trips/${id}`),
+
+  /** The road right now: the taxi coming to her, then the ride itself. */
+  route: (id: string) => api.get<TripRoute>(`/trips/${id}/route`),
 
   /** Her own history, newest first. Drives "go there again". */
   mine: (limit = 10) =>

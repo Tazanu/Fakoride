@@ -30,7 +30,7 @@ import {
   WalletIcon,
 } from "@/ui/icons";
 import { ApiError } from "@/api/client";
-import { fares, trips, type PaymentMethod, type Quote } from "@/api/rider";
+import { fares, geo, trips, type PaymentMethod, type Quote, type RouteInfo } from "@/api/rider";
 import { rides } from "@/api/session";
 import { MapButton, MapPanel, Sheet } from "@/ui/map";
 import { canPickOnMap } from "@/ui/map-picker";
@@ -150,6 +150,27 @@ export default function Confirm() {
     };
   }, [toZone, lat, lng]);
 
+  /**
+   * The road she is about to pay for, before she books: drawn on the map, and
+   * how long and how far. To the point she picked on the map, or to the
+   * middle of the zone she chose from the list.
+   */
+  const dropPoint =
+    dropLat && dropLng ? { lat: Number(dropLat), lng: Number(dropLng) } : (quote?.toCentroid ?? null);
+  const [preview, setPreview] = useState<RouteInfo | null>(null);
+  useEffect(() => {
+    if (!lat || !lng || !dropPoint) return;
+    let alive = true;
+    void geo
+      .route({ lat: Number(lat), lng: Number(lng) }, dropPoint)
+      .then((r) => alive && setPreview(r))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lat, lng, dropPoint?.lat, dropPoint?.lng]);
+
   async function book() {
     if (!toZone || !lat || !lng) return;
     setBusy(true);
@@ -204,8 +225,9 @@ export default function Confirm() {
         // Where she is being picked up: the home screen already resolved it
         // and passed it through, so there is no second trip to the GPS here.
         here={lat && lng ? { lat: Number(lat), lng: Number(lng) } : null}
-        // A drop-off chosen on the map is a real point worth showing.
-        destination={dropLat && dropLng ? { lat: Number(dropLat), lng: Number(dropLng) } : null}
+        // Where she is going, and the road there once the routing answers.
+        destination={dropPoint}
+        route={preview?.line}
         sketch={{ here: { x: 0.2, y: 0.25 }, driver: { x: 0.76, y: 0.76 } }}
       >
         <Pressable
@@ -244,6 +266,11 @@ export default function Confirm() {
               {toName || quote?.toZoneCode || ""}
             </Text>
           </View>
+          {preview ? (
+            <Text style={styles.tripLength}>
+              {t(S.confirm.aboutTrip, { n: preview.minutes, km: preview.km.toFixed(1) })}
+            </Text>
+          ) : null}
         </View>
 
         {/*
@@ -377,6 +404,7 @@ const styles = StyleSheet.create({
   stopJoin: { marginLeft: 4, width: 2, height: 14, backgroundColor: c.lineStrong },
   stopText: { ...type.bodyStrong, color: c.ink, flexShrink: 1, flexGrow: 1 },
   stopChange: { ...type.secondaryStrong, color: c.actionText },
+  tripLength: { ...type.secondary, color: c.muted, marginTop: space.xs, marginLeft: space.lg + 2 },
 
   noteInput: {
     ...type.body,

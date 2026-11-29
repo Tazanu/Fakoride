@@ -12,7 +12,7 @@
 import { env } from "../env";
 import { redis, driverGeoKey, driverSeenKey } from "./redis";
 
-export type NearbyDriver = { driverId: string; distanceM: number };
+export type NearbyDriver = { driverId: string; distanceM: number; lat: number; lng: number };
 
 export async function setDriverPosition(
   driverId: string,
@@ -77,9 +77,16 @@ export async function nearbyDriverIds(opts: {
     "COUNT",
     opts.count,
     "WITHDIST",
-  )) as unknown as [string, string][];
+    // Where each one is, too: dispatch asks OSRM how far each is by road.
+    "WITHCOORD",
+  )) as unknown as [string, string, [string, string]][];
 
-  return raw.map(([driverId, distance]) => ({ driverId, distanceM: Number(distance) }));
+  return raw.map(([driverId, distance, [lng, lat]]) => ({
+    driverId,
+    distanceM: Number(distance),
+    lat: Number(lat),
+    lng: Number(lng),
+  }));
 }
 
 /**

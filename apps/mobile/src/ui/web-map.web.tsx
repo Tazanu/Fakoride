@@ -20,6 +20,7 @@ import { Asset } from "expo-asset";
 import { mapPalette, palette } from "@/theme";
 import { frameView, type LatLng } from "./map-frame";
 import { fakoStyle } from "./map-style";
+import { ROUTE_CASING_PAINT, ROUTE_LAYOUT, ROUTE_LINE_PAINT, routeFeature } from "./route-style";
 import type { WebMapProps } from "./web-map";
 
 const c = palette("light");
@@ -91,7 +92,7 @@ function dot(size: number, fill: string, ring: number, halo?: string): HTMLEleme
   return outer;
 }
 
-export function WebMap({ height, here, driver, destination, label, bottomInset, children }: WebMapProps) {
+export function WebMap({ height, here, driver, destination, route, label, bottomInset, children }: WebMapProps) {
   const host = useRef<HTMLDivElement>(null);
   const instance = useRef<maplibregl.Map | null>(null);
   const marks = useRef<{ here?: maplibregl.Marker; driver?: maplibregl.Marker; destination?: maplibregl.Marker }>({});
@@ -160,6 +161,29 @@ export function WebMap({ height, here, driver, destination, label, bottomInset, 
     m.easeTo({ center: [view.centre.lng, view.centre.lat], zoom: view.zoom, duration: 450 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, loaded]);
+
+  // The road, under the pins (markers are DOM, so any layer is beneath them).
+  const routeKey = route && route.length >= 2 ? JSON.stringify(route) : "";
+  useEffect(() => {
+    const m = instance.current;
+    if (!m || !loaded) return;
+    const source = m.getSource("route") as maplibregl.GeoJSONSource | undefined;
+    if (!route || route.length < 2) {
+      if (m.getLayer("route-line")) m.removeLayer("route-line");
+      if (m.getLayer("route-casing")) m.removeLayer("route-casing");
+      if (source) m.removeSource("route");
+      return;
+    }
+    const data = routeFeature(route);
+    if (source) {
+      source.setData(data);
+      return;
+    }
+    m.addSource("route", { type: "geojson", data });
+    m.addLayer({ id: "route-casing", type: "line", source: "route", layout: ROUTE_LAYOUT, paint: ROUTE_CASING_PAINT });
+    m.addLayer({ id: "route-line", type: "line", source: "route", layout: ROUTE_LAYOUT, paint: ROUTE_LINE_PAINT });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeKey, loaded]);
 
   return (
     <View style={[styles.map, { height }]} accessible accessibilityLabel={label}>
