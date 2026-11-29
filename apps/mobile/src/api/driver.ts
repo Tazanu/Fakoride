@@ -236,6 +236,8 @@ export type WeekEarnings = {
   tripCount: number;
   daysWorked: number;
   feesPaidCount: number;
+  /** The same fares under a commission app's 20%, against the day fees paid here. */
+  commission: { ratePercent: number; commissionXaf: number; feesXaf: number; savedXaf: number };
 };
 
 export type Balance = {

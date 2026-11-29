@@ -21,7 +21,7 @@ import {
   startOfServiceWeek,
   WAT_OFFSET_MINUTES,
 } from "../lib/time";
-import { foldEarningsDays, type EarningsDay } from "./earnings-math";
+import { compareWithCommission, foldEarningsDays, type CommissionComparison, type EarningsDay } from "./earnings-math";
 
 export { foldEarningsDays } from "./earnings-math";
 export type { EarningsDay, FeeRow, LedgerRow } from "./earnings-math";
@@ -174,6 +174,8 @@ export type WeekEarnings = {
   tripCount: number;
   daysWorked: number;
   feesPaidCount: number;
+  /** The same fares under a 20% commission, against the day fees paid here. */
+  commission: CommissionComparison;
 };
 
 /** The earnings screen: Monday to Sunday, in Cameroon time. */
@@ -211,6 +213,7 @@ export async function weeklyEarnings(driverId: string, at: Date = new Date()): P
     tripCount: days.reduce((sum, d) => sum + d.tripCount, 0),
     daysWorked: days.filter((d) => d.worked).length,
     feesPaidCount: fees.filter((f) => f.paid).length,
+    commission: compareWithCommission(earnedXaf, feesXaf),
   };
 }
 

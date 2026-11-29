@@ -602,6 +602,20 @@ export const S = {
       "{paid} jours sur {worked} payés — {fees} FCFA. Vous avez gardé {kept} FCFA.",
     ),
 
+    vsTitle: p("Against a {rate}% commission", "Face à une commission de {rate} %"),
+    vsTaken: p(
+      "A commission app would have taken {commission} FCFA from this week's fares.",
+      "Une application à commission aurait pris {commission} FCFA sur les courses de cette semaine.",
+    ),
+    vsSaved: p(
+      "Here you paid {fees} FCFA in day fees — you kept {saved} FCFA more.",
+      "Ici vous avez payé {fees} FCFA de frais journaliers — vous avez gardé {saved} FCFA de plus.",
+    ),
+    vsSlow: p(
+      "Here you paid {fees} FCFA in day fees. In a quiet week a commission can cost less; on a busy one the fee keeps far more in your pocket.",
+      "Ici vous avez payé {fees} FCFA de frais journaliers. Une semaine calme, une commission peut coûter moins ; une semaine chargée, les frais vous laissent bien plus en poche.",
+    ),
+
     holding: p("We are holding for you", "Nous gardons pour vous"),
     cashIsYours: p(
       "Cash fares are already yours. This is only what we are holding.",

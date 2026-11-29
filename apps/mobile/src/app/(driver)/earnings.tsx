@@ -201,6 +201,25 @@ export default function Earnings() {
             </Text>
           </View>
 
+          {/*
+            The case for Fako Ride, in his own week's numbers. Shown straight:
+            in a quiet week a percentage cut can cost less than a day fee, and
+            then it says so instead of claiming a saving that is not there.
+          */}
+          {week.earnedXaf > 0 ? (
+            <View style={[styles.card, week.commission.savedXaf > 0 && styles.vsCard]}>
+              <Text style={styles.cardTitle}>{t(S.money.vsTitle, { rate: week.commission.ratePercent })}</Text>
+              <Text style={styles.cardBody}>
+                {t(S.money.vsTaken, { commission: xaf(week.commission.commissionXaf) })}
+              </Text>
+              <Text style={styles.cardFigure}>
+                {week.commission.savedXaf > 0
+                  ? t(S.money.vsSaved, { fees: xaf(week.commission.feesXaf), saved: xaf(week.commission.savedXaf) })
+                  : t(S.money.vsSlow, { fees: xaf(week.commission.feesXaf) })}
+              </Text>
+            </View>
+          ) : null}
+
           {balance ? (
             <View style={styles.card}>
               <Text style={styles.label}>{t(S.money.holding)}</Text>
@@ -298,6 +317,8 @@ const styles = StyleSheet.create({
     marginTop: space.md,
     ...cardShadow,
   },
+  /* The good-week version: tinted, because it is the number worth noticing. */
+  vsCard: { backgroundColor: c.actionTint, borderColor: c.actionTint },
   cardTitle: { ...type.body, color: c.ink },
   cardBody: { ...type.secondary, color: c.muted },
   cardFigure: { ...type.bodyPlain, color: c.inkSoft, marginTop: space.sm },
