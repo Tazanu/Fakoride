@@ -47,6 +47,7 @@ import { logger } from "../lib/logger";
 import { haversineKm } from "./fare-math";
 import { roadRoute } from "./routing";
 import { driverPosition } from "../lib/presence";
+import { NO_DISCOUNT, riderDiscount, settlePromotions } from "./promos";
 
 /** Long enough for "the blue gate behind the Presbyterian church", short enough to read at a glance. */
 export const PICKUP_NOTE_MAX = 100;
@@ -165,6 +166,9 @@ export async function completeTrip(
   // completing the trip must not depend on Fapshi being reachable from the
   // Soppo climb, and a declined prompt must not show up as earnings.
   await recordFare(tripId);
+  await settlePromotions(tripId).catch((err) => {
+    logger.error({ tripId, err: String(err) }, "could not settle the ride's discount or invite");
+  });
   const fare = await chargeTripFare(tripId).catch((err) => {
     logger.error({ tripId, err: String(err) }, "could not start the mobile charge");
     return null;
@@ -270,7 +274,12 @@ export function tripsRouter(): Router {
         mobileDiscountXaf: env.MOBILE_PAYMENT_DISCOUNT_XAF,
       });
 
-      const priceXaf = body.paymentMethod === "CASH" ? quote.priceXaf : quote.mobilePriceXaf;
+      // Money off is for phone-paid rides only (see promos.ts), and Fako pays
+      // it to the driver when the ride completes.
+      const discount =
+        body.paymentMethod === "CASH" ? NO_DISCOUNT : await riderDiscount(req.user!.sub, quote.mobilePriceXaf);
+      const priceXaf =
+        body.paymentMethod === "CASH" ? quote.priceXaf : quote.mobilePriceXaf - discount.discountXaf;
       const near = body.pickupLabel ? null : await nearestLandmark(body.pickupLat, body.pickupLng);
 
       // One live ride per rider. This was never checked — the app had words for
@@ -299,6 +308,9 @@ export function tripsRouter(): Router {
             dropLng: body.dropLng ?? toZone.centroidLng,
             dropLabel: body.dropLabel ?? toZone.name,
             priceXaf,
+            discountXaf: discount.discountXaf,
+            discountReason: discount.reason,
+            creditId: discount.creditId,
             paymentMethod: body.paymentMethod,
             vehicleType: body.vehicleType,
             needsHelmet: body.needsHelmet,
@@ -315,6 +327,8 @@ export function tripsRouter(): Router {
         id: trip.id,
         status: offered ? "OFFERED" : "NO_DRIVER_FOUND",
         priceXaf: trip.priceXaf,
+        discountXaf: trip.discountXaf,
+        discountReason: trip.discountReason,
         paymentMethod: trip.paymentMethod,
         pin: trip.pin,
         pickupLabel: trip.pickupLabel,
@@ -603,6 +617,10 @@ export function tripsRouter(): Router {
         id: trip.id,
         status: trip.status,
         priceXaf: trip.priceXaf,
+        // Taken off her price and paid to him by Fako: a first ride or an
+        // invite credit. His fare is priceXaf + discountXaf.
+        discountXaf: trip.discountXaf,
+        discountReason: trip.discountReason,
         paymentMethod: trip.paymentMethod,
         pickupLabel: trip.pickupLabel,
         dropLabel: trip.dropLabel,

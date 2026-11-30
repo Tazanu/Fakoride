@@ -164,6 +164,30 @@ export type Quote = {
   source: "FIELD" | "FORMULA";
   /** The middle of the drop-off zone: where a list-chosen drop-off is taken. */
   toCentroid: { lat: number; lng: number };
+  /**
+   * Her own money off, on a ride paid by MoMo or Orange Money only: her first
+   * ride, or a credit from a friend she invited. Null when there is none.
+   */
+  discount: { xaf: number; reason: "FIRST_RIDE" | "INVITE_CREDIT" } | null;
+};
+
+/** Her invite code and how it has gone. `enabled` false: show nothing. */
+export type InviteState = {
+  enabled: boolean;
+  code: string | null;
+  rewardXaf: number;
+  firstRideXaf: number;
+  invitedCount: number;
+  rewardedCount: number;
+  creditXaf: number;
+  canRedeem: boolean;
+  wasInvited: boolean;
+};
+
+export const invites = {
+  mine: () => api.get<InviteState>("/me/invite"),
+  redeem: (code: string) =>
+    api.post<{ ok: true; inviterName: string | null; firstRideXaf: number }>("/me/invite/redeem", { code }),
 };
 
 /**

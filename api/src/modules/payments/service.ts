@@ -30,6 +30,7 @@ import { francs, notify } from "../../lib/push";
 import { ApiError } from "../../lib/http";
 import { serviceDateKey } from "../../lib/time";
 import { payments } from "./index";
+import { payDiscountTopup } from "../promos";
 import { MIN_TRANSFER_XAF, PaymentProviderError, type ProviderStatusResult } from "./provider";
 
 const TERMINAL: PaymentStatus[] = ["SUCCESSFUL", "FAILED", "EXPIRED"];
@@ -193,6 +194,7 @@ export async function takeCashInstead(tripId: string, driverId: string): Promise
         note: "Taken in cash after the phone payment did not go through",
       },
     });
+    await payDiscountTopup(tx, tripId, driverId);
     // A charge the provider never accepted would otherwise be re-sent by the
     // reconciler and put a prompt on her phone for a fare she has paid.
     await tx.payment.updateMany({
@@ -451,7 +453,7 @@ export type DriverPayable = {
  */
 export async function driverPayable(driverId: string): Promise<DriverPayable> {
   const entries = await prisma.ledgerEntry.findMany({
-    where: { driverId, type: { in: ["FARE_MOBILE", "PAYOUT", "ADJUSTMENT"] } },
+    where: { driverId, type: { in: ["FARE_MOBILE", "DISCOUNT_TOPUP", "PAYOUT", "ADJUSTMENT"] } },
     select: { type: true, amountXaf: true },
   });
 
@@ -684,6 +686,9 @@ async function settle(payment: Payment, result: ProviderStatusResult): Promise<P
           note: payment.purpose === "TRIP_FARE" ? "Collected by mobile money" : "Sent to your MoMo",
         },
       });
+      if (payment.purpose === "TRIP_FARE" && payment.tripId) {
+        await payDiscountTopup(tx, payment.tripId, payment.driverId!);
+      }
 
       return await tx.payment.update({
         where: { id: payment.id },

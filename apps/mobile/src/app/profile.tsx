@@ -26,6 +26,7 @@ import * as ImagePicker from "expo-image-picker";
 import { CameraIcon, CaretLeftIcon, UserIcon } from "@/ui/icons";
 import { ApiError, fetchPhotoDataUri } from "@/api/client";
 import { profile } from "@/api/session";
+import { invites } from "@/api/rider";
 import { S } from "@/content/strings";
 import { useT, type Phrase } from "@/ui/i18n";
 import { TrustedContacts } from "@/ui/trusted-contacts";
@@ -33,7 +34,7 @@ import { uploadProfilePhoto } from "@/api/upload";
 import { useSession } from "@/session/SessionProvider";
 import { Press } from "@/ui/motion";
 import { useScrollPastKeyboard } from "@/ui/keyboard";
-import { palette, radius, space, touch, type } from "@/theme";
+import { palette, radius, space, touch, type, xaf } from "@/theme";
 
 const c = palette("light");
 
@@ -74,6 +75,19 @@ export default function Profile() {
   // Its own line, beside the button at the foot of the page — the general
   // error sits a screen and a half above, where he would never see it.
   const [deleteError, setDeleteError] = useState<Phrase | null>(null);
+  // What an invite is worth, or null while invites are off (or unknown):
+  // then the row is not shown at all.
+  const [inviteXaf, setInviteXaf] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void invites
+      .mine()
+      .then((r) => alive && setInviteXaf(r.enabled ? r.rewardXaf : null))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   /**
    * Delete the account.
@@ -360,6 +374,13 @@ export default function Profile() {
         <Text style={styles.rowLinkText}>{t(S.account.reports)}</Text>
         <Text style={styles.rowLinkHint}>{t(S.account.reportsWhy)}</Text>
       </Pressable>
+
+      {inviteXaf !== null && !driver ? (
+        <Pressable onPress={() => router.push("/invite")} accessibilityRole="button" style={styles.rowLink}>
+          <Text style={styles.rowLinkText}>{t(S.invite.link)}</Text>
+          <Text style={styles.rowLinkHint}>{t(S.invite.linkWhy, { n: xaf(inviteXaf) })}</Text>
+        </Pressable>
+      ) : null}
 
       <Pressable onPress={() => router.push("/rides")} accessibilityRole="button" style={styles.rowLink}>
         <Text style={styles.rowLinkText}>{t(S.rides.link)}</Text>

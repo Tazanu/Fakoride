@@ -27,6 +27,7 @@ import {
   CheckIcon,
   CircleIcon,
   DeviceMobileIcon,
+  GiftIcon,
   MountainsIcon,
   UserCircleIcon,
   WalletIcon,
@@ -263,8 +264,16 @@ export default function Confirm() {
     }
   }
 
-  const price = quote ? (payment === "CASH" ? quote.priceXaf : quote.mobilePriceXaf) : null;
+  // Her own money off — a first ride, or a friend's invite — comes off a
+  // phone-paid ride only. Fako pays it to the driver; his fare is unchanged.
+  const discount = quote?.discount ?? null;
+  const price = quote
+    ? payment === "CASH"
+      ? quote.priceXaf
+      : quote.mobilePriceXaf - (discount?.xaf ?? 0)
+    : null;
   const saving = quote ? quote.priceXaf - quote.mobilePriceXaf : 0;
+  const phoneSaving = saving + (discount?.xaf ?? 0);
 
   return (
     <ScrollView
@@ -394,6 +403,16 @@ export default function Confirm() {
                 <CheckIcon size={16} color={c.onActionSoft} weight="bold" />
                 <Text style={styles.promiseText}>{t(S.confirm.fixedPrice)}</Text>
               </View>
+              {discount && payment !== "CASH" ? (
+                <View style={styles.promise}>
+                  <GiftIcon size={16} color={c.onActionSoft} weight="bold" />
+                  <Text style={styles.promiseText}>
+                    {t(discount.reason === "FIRST_RIDE" ? S.confirm.firstRideOff : S.confirm.creditOff, {
+                      n: xaf(discount.xaf),
+                    })}
+                  </Text>
+                </View>
+              ) : null}
             </>
           )}
         </View>
@@ -448,14 +467,16 @@ export default function Confirm() {
                   <DeviceMobileIcon size={22} color={chosen ? c.action : c.muted} />
                 )}
                 <Text style={[styles.payLabel, chosen && styles.payLabelOn]}>{t(p.label)}</Text>
-                {p.key !== "CASH" && saving > 0 ? (
-                  <Text style={styles.paySave}>−{saving}</Text>
+                {p.key !== "CASH" && phoneSaving > 0 ? (
+                  <Text style={styles.paySave}>−{phoneSaving}</Text>
                 ) : null}
               </Pressable>
             );
           })}
         </View>
-        {saving > 0 ? (
+        {discount && payment === "CASH" ? (
+          <Text style={styles.note}>{t(S.confirm.discountIfPhone, { n: xaf(discount.xaf) })}</Text>
+        ) : saving > 0 ? (
           <Text style={styles.note}>{t(S.confirm.phoneSaves, { n: saving })}</Text>
         ) : null}
 

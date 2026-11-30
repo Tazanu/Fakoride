@@ -381,10 +381,13 @@ export default function Trip() {
 
         <View style={styles.fareCard}>
           <View style={styles.fareRow}>
-            <Text style={styles.fare}>{xaf(trip.priceXaf)}</Text>
+            <Text style={styles.fare}>{xaf(trip.priceXaf + (trip.discountXaf ?? 0))}</Text>
             <Text style={styles.fareUnit}>FCFA</Text>
           </View>
           <Text style={styles.payment}>{t(PAYMENT_LABEL[trip.paymentMethod])}</Text>
+          {trip.discountXaf ? (
+            <Text style={styles.payment}>{t(S.job.fromFako, { n: xaf(trip.discountXaf) })}</Text>
+          ) : null}
         </View>
 
         {trip.rider && (trip.status === "ACCEPTED" || trip.status === "ARRIVED") ? (

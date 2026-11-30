@@ -44,6 +44,7 @@ const SUITES = [
   "07-two-servers.mjs",
   "08-fares-and-the-way-back.mjs",
   "09-launch-fixes.mjs",
+  "10-promotions.mjs",
 ];
 
 /** Each run's own database. The prefix is what the drop below checks for. */
@@ -284,6 +285,10 @@ const server = spawn(process.execPath, [TSX, "src/server.ts"], {
     // Written the way a person types it into Render, spaces and all.
     SUPPORT_PHONE: "+237 6 77 00 00 07",
     SUPPORT_WHATSAPP: "",
+    // Promotions off, as in production until somebody decides otherwise.
+    // Suite 10 starts its own server with them on.
+    FIRST_RIDE_DISCOUNT_XAF: "0",
+    INVITE_REWARD_XAF: "0",
   },
 });
 server.stdout.pipe(logFile);

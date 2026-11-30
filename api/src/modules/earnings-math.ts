@@ -55,6 +55,9 @@ export function foldEarningsDays(opts: {
     if (entry.type === "FARE_CASH" || entry.type === "FARE_MOBILE") {
       day.earnedXaf += entry.amountXaf;
       day.tripCount += 1;
+    } else if (entry.type === "DISCOUNT_TOPUP") {
+      // Part of a fare already counted: earnings, not another trip.
+      day.earnedXaf += entry.amountXaf;
     }
   }
 

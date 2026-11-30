@@ -493,6 +493,10 @@ function OfferCard({
             {offer.stopCount === 1 ? t(S.driver.oneStop) : t(S.driver.manyStops, { n: offer.stopCount })}
           </Text>
         ) : null}
+        {/* The price above is his whole fare; part of it comes from us, not her. */}
+        {offer.fromFakoXaf ? (
+          <Text style={styles.wellNote}>{t(S.driver.fromFako, { n: xaf(offer.fromFakoXaf) })}</Text>
+        ) : null}
       </View>
 
       <View style={styles.offerActions}>

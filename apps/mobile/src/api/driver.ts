@@ -117,6 +117,8 @@ export type TripOffer = {
   dropLabel: string;
   /** Stops on the way. A longer job than its two ends suggest. */
   stopCount?: number;
+  /** Part of priceXaf that Fako pays him: the rider's discount. */
+  fromFakoXaf?: number;
   pickupDistanceM: number;
   /** Minutes to her by road, when the server could route it. */
   pickupMinutes: number | null;
@@ -128,7 +130,10 @@ export type TripOffer = {
 export type TripDetail = {
   id: string;
   status: TripStatus;
+  /** What the rider pays. His fare is this plus discountXaf. */
   priceXaf: number;
+  /** Taken off for the rider and paid to him by Fako. */
+  discountXaf?: number;
   paymentMethod: PaymentMethod;
   pickupLabel: string;
   dropLabel: string;

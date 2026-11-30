@@ -297,7 +297,15 @@ export function driversRouter(): Router {
           where: { driverId: driver.id, status: "COMPLETED", completedAt: { gte: since } },
           orderBy: { completedAt: "desc" },
           take: 50,
-          select: { id: true, priceXaf: true, pickupLabel: true, dropLabel: true, completedAt: true, paymentMethod: true },
+          select: {
+            id: true,
+            priceXaf: true,
+            discountXaf: true,
+            pickupLabel: true,
+            dropLabel: true,
+            completedAt: true,
+            paymentMethod: true,
+          },
         }),
         prisma.accessFeeCharge.findMany({
           where: { driverId: driver.id, serviceDate: { gte: since } },
@@ -313,7 +321,9 @@ export function driversRouter(): Router {
           amountXaf: f.amountXaf,
           paid: f.paid,
         })),
-        trips,
+        // His fare for each: what the rider paid plus any discount Fako paid
+        // him on her behalf.
+        trips: trips.map(({ discountXaf, ...t }) => ({ ...t, priceXaf: t.priceXaf + discountXaf })),
       });
     }),
   );

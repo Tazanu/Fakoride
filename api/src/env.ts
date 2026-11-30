@@ -117,6 +117,18 @@ const schema = z.object({
    */
   STOP_FEE_XAF: z.coerce.number().int().min(0).default(100),
   /**
+   * Taken off a rider's first ride when she pays by MoMo or Orange Money.
+   * Fako pays it to the driver, so his fare is whole. 0 switches it off, and
+   * it is off until somebody decides to spend the money.
+   */
+  FIRST_RIDE_DISCOUNT_XAF: z.coerce.number().int().min(0).default(0),
+  /**
+   * Credit a rider earns when a friend she invited finishes a first ride paid
+   * by phone; it comes off her next phone-paid ride. Fako pays it. 0 is off,
+   * and the app then shows no invite screen at all.
+   */
+  INVITE_REWARD_XAF: z.coerce.number().int().min(0).default(0),
+  /**
    * Where riders open the app in a browser (fako-ride-web). The public price
    * page links its "Book a taxi" button here; empty, the button is left out.
    */

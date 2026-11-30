@@ -25,6 +25,7 @@ import {
   type FarePoint,
 } from "./fare-math";
 import { env } from "../env";
+import { riderDiscount } from "./promos";
 
 /** Whether motos run in this zone — see MOTO_ZONES. */
 export function motoAllowedIn(zoneCode: string): boolean {
@@ -233,14 +234,20 @@ export function faresRouter(config: { mobileDiscountXaf: number }): Router {
       const stopZoneIds: string[] = [];
       for (const s of parseStops(q.stops)) stopZoneIds.push((await resolveZoneForPoint(s.lat, s.lng)).id);
 
+      const quote = await quoteWithStops({
+        fromZoneId,
+        stopZoneIds,
+        toZoneId: toZone.id,
+        vehicleType: q.vehicleType,
+        mobileDiscountXaf: config.mobileDiscountXaf,
+      });
+      // Hers alone: a first ride, or a credit from a friend she invited. Only
+      // on a phone-paid ride, so it comes off the mobile price.
+      const discount = await riderDiscount(req.user!.sub, quote.mobilePriceXaf);
+
       res.json({
-        ...(await quoteWithStops({
-          fromZoneId,
-          stopZoneIds,
-          toZoneId: toZone.id,
-          vehicleType: q.vehicleType,
-          mobileDiscountXaf: config.mobileDiscountXaf,
-        })),
+        ...quote,
+        discount: discount.discountXaf > 0 ? { xaf: discount.discountXaf, reason: discount.reason } : null,
         // Where a drop-off chosen from the list is taken to: the zone's middle.
         // The confirm screen draws the route there before she books.
         toCentroid: { lat: toZone.centroidLat, lng: toZone.centroidLng },

@@ -225,7 +225,10 @@ export async function offerToNextDriver(tripId: string): Promise<boolean> {
 
   const offer = {
     tripId,
-    priceXaf: trip.priceXaf,
+    // His fare: what she pays plus anything Fako took off for her and pays
+    // him itself. A first-ride discount must not make a ride look cheaper.
+    priceXaf: trip.priceXaf + trip.discountXaf,
+    fromFakoXaf: trip.discountXaf,
     pickupLabel: trip.pickupLabel,
     // Where at the pickup she is, if she said. Read before he accepts: "behind
     // the church" can decide whether the ride is worth his while.
@@ -262,7 +265,7 @@ export async function offerToNextDriver(tripId: string): Promise<boolean> {
     notify(
       offered.userId,
       "offer",
-      { price: francs(trip.priceXaf), pickup: trip.pickupLabel, drop: trip.dropLabel },
+      { price: francs(trip.priceXaf + trip.discountXaf), pickup: trip.pickupLabel, drop: trip.dropLabel },
       { tripId },
       env.OFFER_TTL_SECONDS,
     );

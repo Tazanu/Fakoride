@@ -84,6 +84,10 @@ enum LedgerType {
   /// Money sent out to the driver's own MoMo. Reduces what we still owe him.
   PAYOUT
   ADJUSTMENT
+  /// Fako paying the driver the part of a fare it took off for the rider — a
+  /// first-ride discount or an invite credit. Earnings, held like a mobile
+  /// fare, and never counted as a trip: the fare entry already counted it.
+  DISCOUNT_TOPUP
 }
 
 /// What a movement of real money is for.
@@ -146,16 +150,16 @@ enum NoticeSeverity {
 }
 
 model User {
-  id        String   @id @default(cuid())
+  id          String    @id @default(cuid())
   /// E.164, e.g. +237670000000. The only identity that works in this market.
-  phone     String   @unique
-  name      String?
-  role      UserRole @default(RIDER)
-  language  String   @default("en")
+  phone       String    @unique
+  name        String?
+  role        UserRole  @default(RIDER)
+  language    String    @default("en")
   /// A key into the document store, or null. Not a URL: the bytes are served
   /// by us, to people entitled to see them, and never linked publicly.
-  photoKey  String?
-  photoAt   DateTime?
+  photoKey    String?
+  photoAt     DateTime?
   /// The Expo push token of the phone this account last signed in on, or null.
   /// Unique: a token is a phone, and a phone passed to somebody else must not
   /// go on receiving the first owner's rides. Registering it moves it.
@@ -163,15 +167,24 @@ model User {
   pushTokenAt DateTime?
   /// Set when the person deleted their account. Name, number and photo are
   /// gone by then; the row stays only because trips and money point at it.
-  deletedAt DateTime?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
-  driver     Driver?
-  ridesTaken Trip[]      @relation("RiderTrips")
-  sosAlerts  SosAlert[]
-  complaints Complaint[]
+  driver          Driver?
+  ridesTaken      Trip[]           @relation("RiderTrips")
+  sosAlerts       SosAlert[]
+  complaints      Complaint[]
   trustedContacts TrustedContact[]
+
+  /// Six letters a rider gives a friend. Made the first time she asks for it.
+  inviteCode  String?      @unique
+  /// Who invited this rider, once, before her first ride.
+  invitedById String?
+  invitedBy   User?        @relation("Invites", fields: [invitedById], references: [id])
+  invitees    User[]       @relation("Invites")
+  invitedAt   DateTime?
+  rideCredits RideCredit[]
 
   @@index([role])
 }
@@ -314,9 +327,17 @@ model Trip {
   stops       Json?
 
   /// Quoted before the rider committed, and never recalculated afterwards.
-  priceXaf      Int
-  paymentMethod PaymentMethod @default(CASH)
-  vehicleType   VehicleType   @default(CAR)
+  /// What the rider pays — after any discount below.
+  priceXaf       Int
+  /// What Fako took off for the rider and pays the driver itself, so his
+  /// fare is priceXaf + discountXaf. Zero for almost every ride.
+  discountXaf    Int           @default(0)
+  /// FIRST_RIDE or INVITE_CREDIT, when discountXaf is not zero.
+  discountReason String?
+  /// The invite credit this ride spends, marked used when the ride completes.
+  creditId       String?
+  paymentMethod  PaymentMethod @default(CASH)
+  vehicleType    VehicleType   @default(CAR)
 
   /// Booking preferences. Both narrow who may be offered the trip; neither
   /// changes the price, because the price is the zone pair and nothing else.
@@ -328,7 +349,7 @@ model Trip {
   /// Four digits the rider reads out at the meeting point. Verifying it is what
   /// starts the trip — it is both the safety check and the anti-fraud check.
   pin         String
-  pinVerified Boolean @default(false)
+  pinVerified Boolean   @default(false)
   /// The rider's stars for this ride, once. Null until she rates it, and it
   /// cannot be rated twice: the old endpoint counted every call as a new rating.
   riderStars  Int?
@@ -636,4 +657,20 @@ model TrustedContact {
 
   @@unique([userId, phone])
   @@index([userId])
+}
+
+/// Money off a future ride, earned by inviting a friend who then rode.
+model RideCredit {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id])
+  amountXaf  Int
+  /// The friend whose first ride earned it. Unique: one friend, one reward.
+  inviteeId  String?   @unique
+  /// The ride it was spent on. Unique: a credit is spent once.
+  usedTripId String?   @unique
+  usedAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, usedAt])
 }

@@ -337,6 +337,12 @@ export const S = {
     cash: p("Cash", "Espèces"),
     momo: p("MoMo", "MoMo"),
     orange: p("Orange", "Orange"),
+    firstRideOff: p("First ride: {n} FCFA off", "Première course : {n} FCFA de moins"),
+    creditOff: p("Invite credit: {n} FCFA off", "Crédit parrainage : {n} FCFA de moins"),
+    discountIfPhone: p(
+      "Pay by MoMo or Orange Money and get {n} FCFA off this ride.",
+      "Payez par MoMo ou Orange Money et gagnez {n} FCFA sur cette course.",
+    ),
     phoneSaves: p(
       "Paying by phone saves you {n} FCFA — it costs us less too.",
       "Payer par téléphone vous fait économiser {n} FCFA — cela nous coûte moins cher aussi.",
@@ -398,6 +404,42 @@ export const S = {
    * He is a taxi man at a junction with the phone in one hand. Short lines,
    * and the money said in full francs rather than rounded.
    */
+  invite: {
+    link: p("Invite a friend", "Inviter un ami"),
+    linkWhy: p("{n} FCFA off a ride for each friend who rides", "{n} FCFA de moins pour chaque ami qui fait une course"),
+    title: p("Invite a friend", "Inviter un ami"),
+    how: p(
+      "Give a friend your code. When they finish their first ride paid by MoMo or Orange Money, you get {n} FCFA off your next one.",
+      "Donnez votre code à un ami. Quand il termine sa première course payée par MoMo ou Orange Money, vous avez {n} FCFA de moins sur la prochaine.",
+    ),
+    theyGet: p(
+      "They get {n} FCFA off their first ride too.",
+      "Il a aussi {n} FCFA de moins sur sa première course.",
+    ),
+    yourCode: p("Your code", "Votre code"),
+    share: p("Share your code", "Partager votre code"),
+    shareText: p(
+      "Ride with Fako Ride in Buea — fixed prices, no haggling. Enter my code {code} when you sign up.",
+      "Roulez avec Fako Ride à Buea — prix fixes, sans marchander. Entrez mon code {code} à l'inscription.",
+    ),
+    copied: p("Copied. Paste it to a friend.", "Copié. Collez-le à un ami."),
+    invited: p("Friends who used your code", "Amis qui ont utilisé votre code"),
+    rewarded: p("Friends who have ridden", "Amis qui ont roulé"),
+    credit: p("Waiting for your next phone-paid ride", "En attente de votre prochaine course payée par téléphone"),
+    haveCode: p("Did a friend give you a code?", "Un ami vous a donné un code ?"),
+    codePlaceholder: p("Six letters", "Six lettres"),
+    useCode: p("Use code", "Utiliser le code"),
+    used: p("Done. {name} will be glad you came.", "C'est fait. {name} sera content que vous soyez venu."),
+    usedNoName: p("Done. Your friend will be glad you came.", "C'est fait. Votre ami sera content que vous soyez venu."),
+    notFound: p("That code is not one we know. Check it with your friend.", "Ce code nous est inconnu. Vérifiez-le avec votre ami."),
+    ownCode: p("That is your own code. Give it to a friend.", "C'est votre propre code. Donnez-le à un ami."),
+    tooLate: p("Codes are for people who have not taken a ride yet.", "Les codes sont pour ceux qui n'ont pas encore fait de course."),
+    already: p("You have already used a friend's code.", "Vous avez déjà utilisé le code d'un ami."),
+    off: p("Invites are not running just now.", "Les invitations ne sont pas actives pour le moment."),
+    failed: p("That did not work. Try again.", "Cela n'a pas marché. Réessayez."),
+    loading: p("Loading…", "Chargement…"),
+  },
+
   driver: {
     online: p("You're online", "Vous êtes en ligne"),
     onlineNear: p("Near {zone}", "Près de {zone}"),
@@ -428,6 +470,10 @@ export const S = {
     kmAway: p("{n} km away", "à {n} km"),
     minAway: p("{n} min away", "à {n} min"),
     oneStop: p("+1 stop on the way", "+1 arrêt en chemin"),
+    fromFako: p(
+      "Includes {n} FCFA paid by Fako — the rider's discount",
+      "Dont {n} FCFA payés par Fako — la réduction du client",
+    ),
     manyStops: p("+{n} stops on the way", "+{n} arrêts en chemin"),
     decline: p("Decline", "Refuser"),
     leaveRide: p("Leave this ride", "Laisser cette course"),
@@ -504,6 +550,10 @@ export const S = {
     drop: p("DROP", "DÉPOSE"),
     herNote: p("She says: “{note}”", "Elle précise : « {note} »"),
     stopN: p("STOP {n}", "ARRÊT {n}"),
+    fromFako: p(
+      "Your fare. {n} FCFA of it is the rider's discount, which Fako pays you.",
+      "Votre course. {n} FCFA sont la réduction du client, que Fako vous paie.",
+    ),
     minToHer: p("About {n} min to her", "Environ {n} min jusqu'à elle"),
     minToDrop: p("About {n} min to the drop-off", "Environ {n} min jusqu'à la dépose"),
     spareHelmet: p("Give her your spare helmet", "Donnez-lui votre casque de réserve"),

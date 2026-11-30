@@ -40,7 +40,8 @@ export type PushKind =
   | "no_driver"
   | "driver_cancelled"
   | "taken_offline"
-  | "payment_failed";
+  | "payment_failed"
+  | "invite_reward";
 
 type Words = { title: string; body: string };
 
@@ -80,6 +81,11 @@ const TEXT: Record<PushKind, { en: Words; fr: Words }> = {
     en: { title: "Your payment did not go through", body: "Nothing was taken. Pay the {price} FCFA in cash, or open the app to try again." },
     fr: { title: "Votre paiement n'a pas abouti", body: "Rien n'a été prélevé. Payez les {price} FCFA en espèces, ou ouvrez l'application pour réessayer." },
   },
+  // To the rider who invited a friend, the moment that friend's ride is done.
+  invite_reward: {
+    en: { title: "Your friend took a ride", body: "{price} FCFA off your next ride paid by MoMo or Orange Money." },
+    fr: { title: "Votre ami a fait une course", body: "{price} FCFA de réduction sur votre prochaine course payée par MoMo ou Orange Money." },
+  },
 };
 
 /**
@@ -94,6 +100,7 @@ const CHANNEL: Record<PushKind, string> = {
   driver_cancelled: "trips",
   taken_offline: "trips",
   payment_failed: "trips",
+  invite_reward: "trips",
 };
 
 /** 1500 → "1 500", the way a price is written on a kiosk here. */

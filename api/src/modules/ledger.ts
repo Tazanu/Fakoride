@@ -149,6 +149,8 @@ export async function driverBalance(driverId: string, since: Date): Promise<Driv
     if (e.type === "FARE_CASH" || e.type === "FARE_MOBILE") {
       earnedXaf += e.amountXaf;
       tripCount += 1;
+    } else if (e.type === "DISCOUNT_TOPUP") {
+      earnedXaf += e.amountXaf;
     } else if (e.type === "ACCESS_FEE") {
       // Negated, not made absolute: a fee is written negative, and a waived
       // one is written back positive and has to cancel it rather than double it.
@@ -236,9 +238,9 @@ export async function todaySummary(driverId: string, at: Date = new Date()): Pro
       where: {
         driverId,
         createdAt: { gte: dayStart },
-        type: { in: ["FARE_CASH", "FARE_MOBILE"] },
+        type: { in: ["FARE_CASH", "FARE_MOBILE", "DISCOUNT_TOPUP"] },
       },
-      select: { amountXaf: true },
+      select: { amountXaf: true, type: true },
     }),
     // Fees switched off: today costs him nothing, whatever was raised before.
     env.CHARGE_ACCESS_FEES
@@ -253,7 +255,7 @@ export async function todaySummary(driverId: string, at: Date = new Date()): Pro
 
   return {
     date: serviceDateKey(at),
-    tripCount: fares.length,
+    tripCount: fares.filter((f) => f.type !== "DISCOUNT_TOPUP").length,
     earnedXaf,
     commissionXaf: 0,
     accessFee: fee ? { amountXaf: fee.amountXaf, paid: fee.paid } : null,
