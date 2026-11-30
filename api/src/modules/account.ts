@@ -62,6 +62,11 @@ export function accountRouter(): Router {
             select: { category: true, message: true, status: true, createdAt: true, response: true, answeredAt: true, tripId: true },
           },
           sosAlerts: { orderBy: { raisedAt: "desc" }, select: { tripId: true, lat: true, lng: true, note: true, raisedAt: true, status: true } },
+          supportThread: {
+            select: {
+              messages: { orderBy: { createdAt: "asc" }, select: { fromUs: true, body: true, tripId: true, createdAt: true } },
+            },
+          },
           driver: {
             include: {
               documents: { select: { kind: true, uploadedAt: true } },
@@ -116,6 +121,7 @@ export function accountRouter(): Router {
         payments,
         complaints: user.complaints,
         emergencyAlerts: user.sosAlerts,
+        supportChat: user.supportThread?.messages ?? [],
         driver: d
           ? {
               status: d.status,
@@ -204,6 +210,9 @@ export async function deleteAccount(userId: string): Promise<void> {
   const photoKey = user.photoKey;
   await prisma.$transaction([
     prisma.trustedContact.deleteMany({ where: { userId } }),
+    // Her words to the desk are hers; nothing else points at them.
+    prisma.supportMessage.deleteMany({ where: { threadId: userId } }),
+    prisma.supportThread.deleteMany({ where: { userId } }),
     prisma.user.update({
       where: { id: userId },
       data: {

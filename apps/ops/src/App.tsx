@@ -20,6 +20,7 @@ import { Fares } from "@/screens/Fares";
 import { Notices } from "@/screens/Notices";
 import { Money } from "@/screens/Money";
 import { Safety } from "@/screens/Safety";
+import { Support } from "@/screens/Support";
 import { SignIn } from "@/screens/SignIn";
 import { Trips } from "@/screens/Trips";
 import { Shell, type Section } from "@/ui/Shell";
@@ -38,10 +39,12 @@ export function App() {
   const [waiting, setWaiting] = useState(0);
   const [alarms, setAlarms] = useState(0);
   const [open, setOpen] = useState(0);
+  const [chats, setChats] = useState(0);
 
   const onWaiting = useCallback((n: number) => setWaiting(n), []);
   const onAlarms = useCallback((n: number) => setAlarms(n), []);
   const onOpen = useCallback((n: number) => setOpen(n), []);
+  const onChats = useCallback((n: number) => setChats(n), []);
   /** How many alarms were un-acknowledged at the last poll, to spot a new one. */
   const unanswered = useRef(0);
 
@@ -81,6 +84,10 @@ export function App() {
         .complaints("OPEN")
         .then((r) => alive && setOpen(r.complaints.length))
         .catch(() => undefined);
+      void ops
+        .supportThreads("waiting")
+        .then((r) => alive && setChats(r.waiting))
+        .catch(() => undefined);
     };
 
     tick();
@@ -109,6 +116,7 @@ export function App() {
         approvals: { value: waiting, urgent: true },
         safety: { value: alarms, urgent: true },
         complaints: { value: open },
+        support: { value: chats },
       }}
       onSignOut={() => {
         clearToken();
@@ -119,6 +127,7 @@ export function App() {
       {section === "safety" ? <Safety onCount={onAlarms} /> : null}
       {section === "trips" ? <Trips /> : null}
       {section === "complaints" ? <Complaints onCount={onOpen} /> : null}
+      {section === "support" ? <Support onCount={onChats} /> : null}
       {section === "fares" ? <Fares /> : null}
       {section === "drivers" ? <Drivers /> : null}
       {section === "money" ? <Money /> : null}

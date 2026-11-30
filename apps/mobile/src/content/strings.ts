@@ -672,6 +672,22 @@ export const S = {
     ),
 
     vsTitle: p("Against a {rate}% commission", "Face à une commission de {rate} %"),
+    bonusTitle: p("Weekly bonus", "Prime de la semaine"),
+    bonusNext: p(
+      "{togo} more rides this week and Fako pays you {amount} FCFA.",
+      "Encore {togo} courses cette semaine et Fako vous verse {amount} FCFA.",
+    ),
+    bonusOneMore: p(
+      "One more ride this week and Fako pays you {amount} FCFA.",
+      "Encore une course cette semaine et Fako vous verse {amount} FCFA.",
+    ),
+    bonusAllDone: p(
+      "Every bonus this week reached. Well driven.",
+      "Toutes les primes de la semaine atteintes. Bien roulé.",
+    ),
+    bonusRides: p("{n} rides this week", "{n} courses cette semaine"),
+    bonusTier: p("{rides} rides · {amount} FCFA", "{rides} courses · {amount} FCFA"),
+    bonusEarned: p("Paid: {amount} FCFA, added to what we hold for you.", "Versé : {amount} FCFA, ajouté à ce que nous gardons pour vous."),
     vsTaken: p(
       "A commission app would have taken {commission} FCFA from this week's fares.",
       "Une application à commission aurait pris {commission} FCFA sur les courses de cette semaine.",
@@ -1013,6 +1029,9 @@ export const S = {
       "A person answers. Tell us what happened and which ride it was.",
       "Une personne vous répond. Dites-nous ce qui s'est passé et de quelle course il s'agit.",
     ),
+    chat: p("Message us", "Écrivez-nous ici"),
+    chatWhy: p("In the app. A person answers here.", "Dans l'application. Une personne vous répond ici."),
+    chatNew: p("{n} new", "{n} nouveau(x)"),
     call: p("Call us", "Appelez-nous"),
     whatsapp: p("WhatsApp", "WhatsApp"),
     email: p("Write to us", "Écrivez-nous"),
@@ -1021,6 +1040,33 @@ export const S = {
       "Then press Get help in the app — we see where you are.",
       "Puis appuyez sur Demander de l'aide dans l'application — nous voyons où vous êtes.",
     ),
+  },
+
+  /** The conversation with the desk. */
+  chat: {
+    title: p("Fako Ride support", "Assistance Fako Ride"),
+    intro: p(
+      "Write to us here. A person at the Fako Ride desk reads every message and answers in this chat — your phone will tell you.",
+      "Écrivez-nous ici. Une personne du bureau Fako Ride lit chaque message et répond dans cette conversation — votre téléphone vous préviendra.",
+    ),
+    danger: p(
+      "If somebody is in danger, call 117 first.",
+      "Si quelqu'un est en danger, appelez d'abord le 117.",
+    ),
+    placeholder: p("Write a message", "Écrivez un message"),
+    send: p("Send", "Envoyer"),
+    sending: p("Sending…", "Envoi…"),
+    us: p("Fako Ride", "Fako Ride"),
+    you: p("You", "Vous"),
+    waiting: p(
+      "Sent. We will answer here, and your phone will tell you.",
+      "Envoyé. Nous répondrons ici, et votre téléphone vous préviendra.",
+    ),
+    aboutRide: p("About a ride", "À propos d'une course"),
+    offline: p("No connection. Your message was not sent.", "Pas de connexion. Votre message n'est pas parti."),
+    failed: p("That did not send. Try again.", "Le message n'est pas parti. Réessayez."),
+    tooMany: p("That is a lot of messages. Wait a little, then write again.", "Cela fait beaucoup de messages. Attendez un peu, puis réécrivez."),
+    couldNotLoad: p("Could not load the conversation. Pull down to try again.", "Impossible de charger la conversation. Tirez vers le bas pour réessayer."),
   },
 
   /** The people texted when Get help is pressed. */

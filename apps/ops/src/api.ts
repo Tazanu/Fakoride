@@ -198,6 +198,41 @@ export type SosAlert = {
   plate: string | null;
 };
 
+export type SupportThread = {
+  userId: string;
+  name: string | null;
+  phone: string;
+  /** Set when the person is a driver. */
+  plate: string | null;
+  waitingOnUs: boolean;
+  lastMessageAt: string;
+  last: { body: string; fromUs: boolean } | null;
+};
+
+export type SupportLine = {
+  id: string;
+  fromUs: boolean;
+  body: string;
+  tripId: string | null;
+  createdAt: string;
+  authorId?: string | null;
+};
+
+export type SupportConversation = {
+  person: { userId: string; name: string | null; phone: string; plate: string | null };
+  waitingOnUs: boolean;
+  messages: SupportLine[];
+  rides: {
+    id: string;
+    status: string;
+    route: string;
+    priceXaf: number;
+    paymentMethod: string;
+    plate: string | null;
+    requestedAt: string;
+  }[];
+};
+
 export type ComplaintStatus = "OPEN" | "ANSWERED" | "CLOSED";
 
 export type Complaint = {
@@ -348,6 +383,17 @@ export const ops = {
       status,
       ...(outcome ? { outcome } : {}),
     }),
+
+  /** Conversations with the desk, the ones waiting for an answer first. */
+  supportThreads: (show: "waiting" | "all") =>
+    api.get<{ waiting: number; threads: SupportThread[] }>(`/admin/support?show=${show}`),
+
+  supportThread: (userId: string) => api.get<SupportConversation>(`/admin/support/${encodeURIComponent(userId)}`),
+
+  supportReply: (userId: string, body: string) =>
+    api.post<SupportLine>(`/admin/support/${encodeURIComponent(userId)}`, { body }),
+
+  supportDone: (userId: string) => api.post<{ ok: true }>(`/admin/support/${encodeURIComponent(userId)}/done`, {}),
 
   complaints: (status: ComplaintStatus) =>
     api.get<{ status: ComplaintStatus; overdue: number; complaints: Complaint[] }>(

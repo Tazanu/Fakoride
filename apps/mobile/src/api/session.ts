@@ -137,6 +137,17 @@ export const support = {
   get: () => api.get<SupportContacts>("/support", { anonymous: true }),
 };
 
+/** One line of the conversation with the desk. */
+export type ChatLine = { id: string; fromUs: boolean; body: string; tripId: string | null; createdAt: string };
+
+/** Talking to the desk from inside the app. Riders and drivers alike. */
+export const supportChat = {
+  /** The conversation, oldest first. Fetching it marks our answers read. */
+  messages: () => api.get<{ messages: ChatLine[]; waitingOnUs: boolean }>("/me/support"),
+  unread: () => api.get<{ unread: number }>("/me/support/unread"),
+  send: (body: string, tripId?: string) => api.post<ChatLine>("/me/support", tripId ? { body, tripId } : { body }),
+};
+
 export type TrustedContact = { id: string; name: string; phone: string };
 
 /** The people texted when Get help is pressed. See ui/trusted-contacts.tsx. */

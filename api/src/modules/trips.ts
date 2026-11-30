@@ -48,6 +48,7 @@ import { haversineKm } from "./fare-math";
 import { roadRoute } from "./routing";
 import { driverPosition } from "../lib/presence";
 import { NO_DISCOUNT, riderDiscount, settlePromotions } from "./promos";
+import { awardWeeklyBonuses } from "./bonuses";
 
 /** Long enough for "the blue gate behind the Presbyterian church", short enough to read at a glance. */
 export const PICKUP_NOTE_MAX = 100;
@@ -169,6 +170,11 @@ export async function completeTrip(
   await settlePromotions(tripId).catch((err) => {
     logger.error({ tripId, err: String(err) }, "could not settle the ride's discount or invite");
   });
+  if (trip.driverId) {
+    await awardWeeklyBonuses(trip.driverId).catch((err) => {
+      logger.error({ tripId, err: String(err) }, "could not pay the weekly bonus");
+    });
+  }
   const fare = await chargeTripFare(tripId).catch((err) => {
     logger.error({ tripId, err: String(err) }, "could not start the mobile charge");
     return null;

@@ -129,6 +129,12 @@ const schema = z.object({
    */
   INVITE_REWARD_XAF: z.coerce.number().int().min(0).default(0),
   /**
+   * Weekly ride bonuses for drivers, "rides:xaf" pairs: "40:2000,70:4000" pays
+   * 2 000 FCFA at 40 rides in a week and 4 000 more at 70. Fako's own money,
+   * so empty (off) until somebody decides to spend it.
+   */
+  WEEKLY_BONUS_TIERS: z.string().default(""),
+  /**
    * Where riders open the app in a browser (fako-ride-web). The public price
    * page links its "Book a taxi" button here; empty, the button is left out.
    */

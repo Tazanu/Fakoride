@@ -22,6 +22,8 @@ import {
   WAT_OFFSET_MINUTES,
 } from "../lib/time";
 import { compareWithCommission, foldEarningsDays, type CommissionComparison, type EarningsDay } from "./earnings-math";
+import { weekBonus } from "./bonuses";
+import type { BonusProgress } from "./bonus-math";
 
 export { foldEarningsDays } from "./earnings-math";
 export type { EarningsDay, FeeRow, LedgerRow } from "./earnings-math";
@@ -149,7 +151,7 @@ export async function driverBalance(driverId: string, since: Date): Promise<Driv
     if (e.type === "FARE_CASH" || e.type === "FARE_MOBILE") {
       earnedXaf += e.amountXaf;
       tripCount += 1;
-    } else if (e.type === "DISCOUNT_TOPUP") {
+    } else if (e.type === "DISCOUNT_TOPUP" || e.type === "BONUS") {
       earnedXaf += e.amountXaf;
     } else if (e.type === "ACCESS_FEE") {
       // Negated, not made absolute: a fee is written negative, and a waived
@@ -178,6 +180,8 @@ export type WeekEarnings = {
   feesPaidCount: number;
   /** The same fares under a 20% commission, against the day fees paid here. */
   commission: CommissionComparison;
+  /** How far along this week's ride bonuses he is. Null when bonuses are off. */
+  bonus: BonusProgress | null;
 };
 
 /** The earnings screen: Monday to Sunday, in Cameroon time. */
@@ -216,6 +220,7 @@ export async function weeklyEarnings(driverId: string, at: Date = new Date()): P
     daysWorked: days.filter((d) => d.worked).length,
     feesPaidCount: fees.filter((f) => f.paid).length,
     commission: compareWithCommission(earnedXaf, feesXaf),
+    bonus: await weekBonus(driverId, at),
   };
 }
 
@@ -238,7 +243,7 @@ export async function todaySummary(driverId: string, at: Date = new Date()): Pro
       where: {
         driverId,
         createdAt: { gte: dayStart },
-        type: { in: ["FARE_CASH", "FARE_MOBILE", "DISCOUNT_TOPUP"] },
+        type: { in: ["FARE_CASH", "FARE_MOBILE", "DISCOUNT_TOPUP", "BONUS"] },
       },
       select: { amountXaf: true, type: true },
     }),
@@ -255,7 +260,7 @@ export async function todaySummary(driverId: string, at: Date = new Date()): Pro
 
   return {
     date: serviceDateKey(at),
-    tripCount: fares.filter((f) => f.type !== "DISCOUNT_TOPUP").length,
+    tripCount: fares.filter((f) => f.type === "FARE_CASH" || f.type === "FARE_MOBILE").length,
     earnedXaf,
     commissionXaf: 0,
     accessFee: fee ? { amountXaf: fee.amountXaf, paid: fee.paid } : null,

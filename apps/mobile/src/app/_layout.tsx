@@ -58,6 +58,8 @@ function NotificationRouting({ lib }: { lib: NonNullable<typeof Notifications> }
     const data = response.notification.request.content.data as { kind?: string; tripId?: string };
     if (data.kind === "offer") {
       if (me.driver) router.replace("/(driver)");
+    } else if (data.kind === "support_reply") {
+      router.push("/chat");
     } else if (typeof data.tripId === "string" && openingRide(data.tripId)) {
       router.push({ pathname: "/(rider)/trip/[id]", params: { id: data.tripId } });
     }

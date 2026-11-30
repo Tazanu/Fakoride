@@ -33,6 +33,8 @@ export { ClockIcon } from "phosphor-react-native/src/icons/Clock";
 export { CrosshairIcon } from "phosphor-react-native/src/icons/Crosshair";
 export { DeviceMobileIcon } from "phosphor-react-native/src/icons/DeviceMobile";
 export { GiftIcon } from "phosphor-react-native/src/icons/Gift";
+export { PaperPlaneRightIcon } from "phosphor-react-native/src/icons/PaperPlaneRight";
+export { ChatCircleTextIcon } from "phosphor-react-native/src/icons/ChatCircleText";
 export { CopyIcon } from "phosphor-react-native/src/icons/Copy";
 export { HouseIcon } from "phosphor-react-native/src/icons/House";
 export { InfoIcon } from "phosphor-react-native/src/icons/Info";

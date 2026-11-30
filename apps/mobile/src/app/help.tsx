@@ -18,8 +18,8 @@ import { useEffect, useState } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { CaretLeftIcon, PhoneCallIcon, WarningIcon } from "@/ui/icons";
-import { support, type SupportContacts } from "@/api/session";
+import { CaretLeftIcon, ChatCircleTextIcon, PhoneCallIcon, WarningIcon } from "@/ui/icons";
+import { support, supportChat, type SupportContacts } from "@/api/session";
 import { useSession } from "@/session/SessionProvider";
 import { S } from "@/content/strings";
 import { useT } from "@/ui/i18n";
@@ -49,6 +49,16 @@ export default function Help() {
       .catch(() => setContacts({ phone: null, whatsapp: null, email: "hello@fakoride.cm" }));
   }, []);
 
+  // Answers she has not opened yet, for the dot on "Message us".
+  const [unread, setUnread] = useState(0);
+  useEffect(() => {
+    if (!me) return;
+    void supportChat
+      .unread()
+      .then((r) => setUnread(r.unread))
+      .catch(() => undefined);
+  }, [me]);
+
   const wa = contacts?.whatsapp?.replace(/^\+/, "");
 
   return (
@@ -62,6 +72,27 @@ export default function Help() {
 
       <Text style={styles.h1}>{t(S.help.title)}</Text>
       <Text style={styles.sub}>{t(S.help.why)}</Text>
+
+      {/* In the app, first: free, kept, and answered where she will see it. */}
+      {me ? (
+        <Pressable
+          onPress={() => router.push("/chat")}
+          accessibilityRole="button"
+          accessibilityLabel={unread > 0 ? `${t(S.help.chat)}, ${t(S.help.chatNew, { n: unread })}` : t(S.help.chat)}
+          style={({ pressed }) => [styles.chatRow, pressed && styles.pressed]}
+        >
+          <ChatCircleTextIcon size={24} color={c.onAction} weight="fill" />
+          <View style={styles.grow}>
+            <Text style={styles.chatTitle}>{t(S.help.chat)}</Text>
+            <Text style={styles.chatWhy}>{t(S.help.chatWhy)}</Text>
+          </View>
+          {unread > 0 ? (
+            <View style={styles.badge}>
+              <Text style={styles.badgeText}>{t(S.help.chatNew, { n: unread })}</Text>
+            </View>
+          ) : null}
+        </Pressable>
+      ) : null}
 
       {contacts?.phone ? (
         <Row
@@ -138,6 +169,20 @@ const styles = StyleSheet.create({
     borderColor: c.edge,
     backgroundColor: c.card,
   },
+  chatRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+    minHeight: touch.min,
+    paddingVertical: space.md,
+    paddingHorizontal: space.md,
+    borderRadius: radius.md,
+    backgroundColor: c.action,
+  },
+  chatTitle: { ...type.bodyStrong, color: c.onAction },
+  chatWhy: { ...type.secondary, color: c.onActionSoft },
+  badge: { paddingHorizontal: space.sm, paddingVertical: 2, borderRadius: radius.sm, backgroundColor: c.onAction },
+  badgeText: { ...type.label, color: c.actionText },
   rowLabel: { ...type.secondary, color: c.muted },
   rowValue: { ...type.bodyStrong, color: c.ink },
 

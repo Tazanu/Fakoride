@@ -453,7 +453,7 @@ export type DriverPayable = {
  */
 export async function driverPayable(driverId: string): Promise<DriverPayable> {
   const entries = await prisma.ledgerEntry.findMany({
-    where: { driverId, type: { in: ["FARE_MOBILE", "DISCOUNT_TOPUP", "PAYOUT", "ADJUSTMENT"] } },
+    where: { driverId, type: { in: ["FARE_MOBILE", "DISCOUNT_TOPUP", "BONUS", "PAYOUT", "ADJUSTMENT"] } },
     select: { type: true, amountXaf: true },
   });
 

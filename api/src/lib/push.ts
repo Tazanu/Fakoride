@@ -41,7 +41,9 @@ export type PushKind =
   | "driver_cancelled"
   | "taken_offline"
   | "payment_failed"
-  | "invite_reward";
+  | "invite_reward"
+  | "support_reply"
+  | "bonus_earned";
 
 type Words = { title: string; body: string };
 
@@ -86,6 +88,15 @@ const TEXT: Record<PushKind, { en: Words; fr: Words }> = {
     en: { title: "Your friend took a ride", body: "{price} FCFA off your next ride paid by MoMo or Orange Money." },
     fr: { title: "Votre ami a fait une course", body: "{price} FCFA de réduction sur votre prochaine course payée par MoMo ou Orange Money." },
   },
+  // The desk answered. The first words of it, so she knows whether to open it now.
+  support_reply: {
+    en: { title: "Fako Ride support", body: "{text}" },
+    fr: { title: "Assistance Fako Ride", body: "{text}" },
+  },
+  bonus_earned: {
+    en: { title: "Weekly bonus: {price} FCFA", body: "You reached {rides} rides this week. It is added to what we hold for you." },
+    fr: { title: "Prime de la semaine : {price} FCFA", body: "Vous avez atteint {rides} courses cette semaine. Elle s'ajoute à ce que nous gardons pour vous." },
+  },
 };
 
 /**
@@ -101,6 +112,8 @@ const CHANNEL: Record<PushKind, string> = {
   taken_offline: "trips",
   payment_failed: "trips",
   invite_reward: "trips",
+  support_reply: "trips",
+  bonus_earned: "trips",
 };
 
 /** 1500 → "1 500", the way a price is written on a kiosk here. */

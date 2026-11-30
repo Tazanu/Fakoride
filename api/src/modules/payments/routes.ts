@@ -451,7 +451,7 @@ export function adminPaymentsRouter(): Router {
         if (!driver) throw new ApiError(404, "no_driver", "No such driver.");
 
         const entries = await tx.ledgerEntry.findMany({
-          where: { driverId, type: { in: ["FARE_MOBILE", "DISCOUNT_TOPUP", "PAYOUT", "ADJUSTMENT"] } },
+          where: { driverId, type: { in: ["FARE_MOBILE", "DISCOUNT_TOPUP", "BONUS", "PAYOUT", "ADJUSTMENT"] } },
           select: { amountXaf: true },
         });
         const holding = entries.reduce((sum, e) => sum + e.amountXaf, 0);

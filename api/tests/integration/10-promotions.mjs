@@ -11,6 +11,8 @@
  *   a friend's code is entered once, before a first ride, and never your own
  *   the friend's first phone-paid ride gives the inviter 150 off her next one,
  *   which is spent once
+ *   and the driver, with weekly bonuses at 2 and 4 rides, is paid each tier
+ *   once, as earnings that are not trips
  *
  * The driver waits at Mile 16, three kilometres from any other suite's.
  */
@@ -22,6 +24,7 @@ import { join } from "node:path";
 const API = "http://localhost:4002";
 const TSX = join(import.meta.dirname, "../../node_modules/tsx/dist/cli.mjs");
 const LOG = process.argv[2];
+const OWN_LOG = `${LOG}.promotions`;
 const MILE16 = { lat: 4.119, lng: 9.302 };
 /** What this suite's server sets FIRST_RIDE_DISCOUNT_XAF and INVITE_REWARD_XAF to. */
 const REWARD = 150;
@@ -67,7 +70,7 @@ async function call(method, path, { token, body, headers } = {}) {
 }
 
 const codesLogged = (phone) =>
-  [...readFileSync(LOG, "utf8").matchAll(/"to":"(\+237\d+)","message":"(\d{6})/g)].filter((m) => m[1] === phone);
+  [...readFileSync(OWN_LOG, "utf8").matchAll(/"to":"(\+237\d+)","message":"(\d{6})/g)].filter((m) => m[1] === phone);
 
 async function signIn(phone, role, name) {
   const seen = codesLogged(phone).length;
@@ -134,11 +137,13 @@ const server = spawn(process.execPath, [TSX, "src/server.ts"], {
     EXPO_PUSH_URL: `${process.env.PUSH_STANDIN}/--/api/v2/push/send`,
     FIRST_RIDE_DISCOUNT_XAF: String(REWARD),
     INVITE_REWARD_XAF: String(REWARD),
+    // Small, so four rides reach both: 500 at two rides, 900 more at four.
+    WEEKLY_BONUS_TIERS: "2:500,4:900",
   },
 });
-// Its sign-in codes go to the same log the runner's server writes, so
-// signIn() below reads them the same way.
-const serverLog = createWriteStream(LOG, { flags: "a" });
+// Its own log: two processes writing one file overwrite each other's lines.
+// Every sign-in below goes through this server, so its codes are read here.
+const serverLog = createWriteStream(OWN_LOG);
 server.stdout.pipe(serverLog);
 server.stderr.pipe(serverLog);
 process.on("exit", () => server.kill());
@@ -292,6 +297,24 @@ check("and nothing is paid to the driver on top", ledger(cashFirst.trip.id, "DIS
 await sleep(300);
 const after = (await call("GET", "/me/invite", { token: inviter })).body;
 check("and it earns the inviter nothing", after.rewardedCount === 1 && after.creditXaf === 0, JSON.stringify(after));
+
+// ---------------------------------------------------------------------------
+console.log("\n=== the driver's weekly bonus ===");
+
+// Four completed rides: the friend's, the inviter's two, the cash friend's.
+const bonusRows = sql(`SELECT string_agg(rides || ':' || "amountXaf", ',' ORDER BY rides) FROM "DriverBonus" WHERE "driverId"='${driverId}'`);
+check("both tiers are paid, once each", bonusRows === "2:500,4:900", bonusRows);
+const bonusLedger = Number(sql(`SELECT coalesce(sum("amountXaf"), 0) FROM "LedgerEntry" WHERE "driverId"='${driverId}' AND type='BONUS'`));
+check("as bonus entries in his ledger", bonusLedger === 1400, String(bonusLedger));
+const week = await call("GET", "/drivers/me/week", { token: driverToken });
+check(
+  "his week shows where he stands",
+  week.body.bonus?.rides === 4 && week.body.bonus?.earnedXaf === 1400 && week.body.bonus?.next === null,
+  JSON.stringify(week.body.bonus),
+);
+check("and counts four trips, not six", week.body.tripCount === 4, JSON.stringify(week.body.tripCount));
+const payable = await call("GET", "/drivers/me/balance", { token: driverToken });
+check("the bonus is part of what we hold for him", (payable.body.heldXaf ?? 0) >= 1400, JSON.stringify(payable.body));
 
 await call("POST", "/drivers/offline", { token: driverToken });
 

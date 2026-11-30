@@ -45,6 +45,7 @@ const SUITES = [
   "08-fares-and-the-way-back.mjs",
   "09-launch-fixes.mjs",
   "10-promotions.mjs",
+  "11-support.mjs",
 ];
 
 /** Each run's own database. The prefix is what the drop below checks for. */
@@ -250,6 +251,13 @@ await new Promise((resolve) => pushStandIn.listen(0, "127.0.0.1", resolve));
 const PUSH_STANDIN = `http://127.0.0.1:${pushStandIn.address().port}`;
 // Serves while the suites run, and does not hold the runner open after them.
 pushStandIn.unref();
+
+// Whatever this machine's .env switches on for trying the app by hand, the
+// suites run with Fako spending nothing unless a suite says otherwise. Set
+// here, so every server a suite starts for itself inherits it too.
+process.env.FIRST_RIDE_DISCOUNT_XAF = "0";
+process.env.INVITE_REWARD_XAF = "0";
+process.env.WEEKLY_BONUS_TIERS = "";
 
 console.log("\nStarting the API.");
 const server = spawn(process.execPath, [TSX, "src/server.ts"], {
