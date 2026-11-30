@@ -21,7 +21,19 @@ import { requireAuth } from "../middleware/auth";
 import { rateLimit, RULES } from "../middleware/rateLimit";
 import { redis, offerKey, driverActiveTripKey, driverOfferKey } from "../lib/redis";
 import { resolveZoneForPoint, nearestLandmark, placeLabel } from "./geo";
-import { quoteZonePair } from "./fares";
+import { quoteWithStops, quoteZonePair } from "./fares";
+import { MAX_STOPS } from "./fare-math";
+
+/** Within this of a stop, the taxi has been there. */
+const STOP_REACHED_KM = 0.15;
+
+/** A stop on the way, as stored on the trip. */
+export type TripStop = { lat: number; lng: number; label: string; zone: string; zoneId: string };
+
+/** The stops a trip row holds, typed. Older rows and straight rides have none. */
+export function tripStops(raw: unknown): TripStop[] {
+  return Array.isArray(raw) ? (raw as TripStop[]) : [];
+}
 import { CARRYING_STATUSES, offerToNextDriver } from "./dispatch";
 import { recordFare } from "./ledger";
 import { chargeTripFare, fareState, fareStates, takeCashInstead } from "./payments/service";
@@ -49,6 +61,11 @@ const createSchema = z.object({
   dropLabel: z.string().trim().max(120).optional(),
   dropLat: z.number().optional(),
   dropLng: z.number().optional(),
+  /** Stops on the way, in order — at most MAX_STOPS. Priced into the fare. */
+  stops: z
+    .array(z.object({ lat: z.number(), lng: z.number(), label: z.string().trim().max(120).optional() }))
+    .max(MAX_STOPS)
+    .default([]),
   paymentMethod: z.enum(["CASH", "MOMO", "ORANGE_MONEY"]).default("CASH"),
   vehicleType: z.enum(["MOTO", "CAR"]).default("CAR"),
   /**
@@ -227,8 +244,27 @@ export function tripsRouter(): Router {
         }
       }
 
-      const quote = await quoteZonePair({
+      // Stops on the way: each named the way people say it, each inside the
+      // area, each in its zone so its legs can be priced from the table.
+      const stops: TripStop[] = [];
+      for (const s of body.stops) {
+        const zone = await resolveZoneForPoint(s.lat, s.lng);
+        if (haversineKm(s, { lat: zone.centroidLat, lng: zone.centroidLng }) > env.SERVICE_AREA_KM) {
+          throw new ApiError(422, "outside_service_area", "That stop is outside the area Fako Ride serves.");
+        }
+        const near = s.label ? null : await nearestLandmark(s.lat, s.lng);
+        stops.push({
+          lat: s.lat,
+          lng: s.lng,
+          label: s.label ?? placeLabel(near?.landmark.name, zone.name),
+          zone: zone.code,
+          zoneId: zone.id,
+        });
+      }
+
+      const quote = await quoteWithStops({
         fromZoneId: fromZone.id,
+        stopZoneIds: stops.map((s) => s.zoneId),
         toZoneId: toZone.id,
         vehicleType: body.vehicleType,
         mobileDiscountXaf: env.MOBILE_PAYMENT_DISCOUNT_XAF,
@@ -258,6 +294,7 @@ export function tripsRouter(): Router {
             pickupLng: body.pickupLng,
             pickupLabel: body.pickupLabel ?? placeLabel(near?.landmark.name, fromZone.name),
             pickupNote: body.pickupNote || null,
+            ...(stops.length ? { stops } : {}),
             dropLat: body.dropLat ?? toZone.centroidLat,
             dropLng: body.dropLng ?? toZone.centroidLng,
             dropLabel: body.dropLabel ?? toZone.name,
@@ -482,6 +519,7 @@ export function tripsRouter(): Router {
           driverId: true,
           driver: { select: { userId: true } },
           toZone: { select: { centroidLat: true, centroidLng: true } },
+          stops: true,
         },
       });
       if (!trip) throw new ApiError(404, "no_trip", "That trip does not exist.");
@@ -490,6 +528,12 @@ export function tripsRouter(): Router {
       if (!isRider && !isDriver && req.user!.role !== "ADMIN") {
         throw new ApiError(403, "not_yours", "That trip is not yours.");
       }
+
+      // Stops on the way. Once the taxi has been within STOP_REACHED_KM of one
+      // it is done — remembered in Redis — so the road ahead stops leading
+      // back to it.
+      const stops = tripStops(trip.stops);
+      const reachedKey = `trip:${param(req, "id")}:stops-reached`;
 
       const pickup = { lat: trip.pickupLat, lng: trip.pickupLng };
       const drop = {
@@ -501,18 +545,35 @@ export function tripsRouter(): Router {
       let leg: "to_pickup" | "to_drop" | "journey";
       let from = pickup;
       let to = drop;
+      let via: { lat: number; lng: number }[] = stops;
       if ((trip.status === "ACCEPTED" || trip.status === "ARRIVED") && taxi) {
         leg = "to_pickup";
         from = taxi;
         to = pickup;
+        via = [];
       } else if (trip.status === "IN_PROGRESS") {
         leg = "to_drop";
         from = taxi ?? pickup;
+        if (stops.length) {
+          if (taxi) {
+            const reachedNow = stops
+              .map((s, i) => (haversineKm(taxi, s) <= STOP_REACHED_KM ? String(i) : null))
+              .filter((i): i is string => i !== null);
+            if (reachedNow.length) {
+              await redis.sadd(reachedKey, ...reachedNow);
+              await redis.expire(reachedKey, 6 * 60 * 60);
+            }
+          }
+          const reached = new Set(await redis.smembers(reachedKey));
+          // Everything up to the last stop reached is behind him.
+          const last = Math.max(-1, ...[...reached].map(Number));
+          via = stops.slice(last + 1);
+        }
       } else {
         leg = "journey";
       }
 
-      res.json({ leg, ...(await roadRoute(from, to)) });
+      res.json({ leg, stopsAhead: via.length, ...(await roadRoute(from, to, via)) });
     }),
   );
 
@@ -559,6 +620,8 @@ export function tripsRouter(): Router {
         // Where at the pickup she is standing, in her words. Null when she
         // left it blank.
         pickupNote: trip.pickupNote,
+        // Stops on the way, in order. Empty for a ride straight there.
+        stops: tripStops(trip.stops).map(({ lat, lng, label, zone }) => ({ lat, lng, label, zone })),
         // Only the rider reads the PIN out; the driver types what he is told.
         pin: isRider ? trip.pin : undefined,
         // So the app asks once and then stops asking.

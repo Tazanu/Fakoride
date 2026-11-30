@@ -113,9 +113,14 @@ export const geo = {
     api.get<Resolved>(`/geo/resolve?lat=${lat}&lng=${lng}`, { anonymous: true }),
 
   /** The road between two points, for the confirm screen's preview. */
-  route: (from: { lat: number; lng: number }, to: { lat: number; lng: number }) =>
+  route: (
+    from: { lat: number; lng: number },
+    to: { lat: number; lng: number },
+    via: { lat: number; lng: number }[] = [],
+  ) =>
     api.get<RouteInfo>(
-      `/geo/route?fromLat=${from.lat}&fromLng=${from.lng}&toLat=${to.lat}&toLng=${to.lng}`,
+      `/geo/route?fromLat=${from.lat}&fromLng=${from.lng}&toLat=${to.lat}&toLng=${to.lng}` +
+        (via.length ? `&via=${via.map((p) => `${p.lat},${p.lng}`).join(";")}` : ""),
       { anonymous: true },
     ),
 
@@ -187,10 +192,18 @@ export type FareFrom = {
 };
 
 export const fares = {
-  quote: (params: { fromLat: number; fromLng: number; toZone: string; vehicleType?: VehicleType }) =>
+  quote: (params: {
+    fromLat: number;
+    fromLng: number;
+    toZone: string;
+    vehicleType?: VehicleType;
+    /** Stops on the way, priced into the fare. */
+    stops?: { lat: number; lng: number }[];
+  }) =>
     api.get<Quote>(
       `/fares/quote?fromLat=${params.fromLat}&fromLng=${params.fromLng}&toZone=${encodeURIComponent(params.toZone)}` +
-        (params.vehicleType ? `&vehicleType=${params.vehicleType}` : ""),
+        (params.vehicleType ? `&vehicleType=${params.vehicleType}` : "") +
+        (params.stops?.length ? `&stops=${params.stops.map((s) => `${s.lat},${s.lng}`).join(";")}` : ""),
     ),
 
   /**
@@ -245,6 +258,8 @@ export type TripDetail = {
   /** Where those places are, for the map. Labels are for people. */
   pickup: { lat: number; lng: number };
   drop: { lat: number; lng: number };
+  /** Stops on the way, in order. Empty for a ride straight there. */
+  stops?: { lat: number; lng: number; label: string; zone: string }[];
   /**
    * Four digits, and only the rider ever sees them.
    *
@@ -290,6 +305,8 @@ export type BookRequest = {
   paymentMethod: PaymentMethod;
   /** Taxi unless she chose a moto where motos run. */
   vehicleType?: VehicleType;
+  /** Up to two stops on the way, in order. */
+  stops?: { lat: number; lng: number; label?: string }[];
   needsHelmet?: boolean;
   womanDriverOnly?: boolean;
 };

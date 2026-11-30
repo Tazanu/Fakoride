@@ -14,7 +14,16 @@ import { prisma } from "../lib/prisma";
 import { asyncHandler, ApiError, param } from "../lib/http";
 import { requireAuth } from "../middleware/auth";
 import { resolveZoneForPoint } from "./geo";
-import { computeFormulaFare, isHillFare, motoFareFromCar, roadKm, MIN_FARE_XAF, type FarePoint } from "./fare-math";
+import {
+  computeFormulaFare,
+  fareWithStops,
+  isHillFare,
+  motoFareFromCar,
+  roadKm,
+  MAX_STOPS,
+  MIN_FARE_XAF,
+  type FarePoint,
+} from "./fare-math";
 import { env } from "../env";
 
 /** Whether motos run in this zone — see MOTO_ZONES. */
@@ -110,6 +119,53 @@ function zonePoint(z: { centroidLat: number; centroidLng: number; elevationM: nu
   return { lat: z.centroidLat, lng: z.centroidLng, elevationM: z.elevationM };
 }
 
+/**
+ * A quote for a ride with stops on the way (see fareWithStops). With no stops
+ * it is exactly quoteZonePair. `stops` in the answer says how many were priced.
+ */
+export async function quoteWithStops(opts: {
+  fromZoneId: string;
+  stopZoneIds: string[];
+  toZoneId: string;
+  vehicleType?: "MOTO" | "CAR";
+  mobileDiscountXaf: number;
+}): Promise<Quote & { stops: number }> {
+  const direct = await quoteZonePair(opts);
+  if (opts.stopZoneIds.length === 0) return { ...direct, stops: 0 };
+
+  const chain = [opts.fromZoneId, ...opts.stopZoneIds, opts.toZoneId];
+  const legsXaf: (number | null)[] = [];
+  for (let i = 1; i < chain.length; i++) {
+    const a = chain[i - 1]!;
+    const b = chain[i]!;
+    legsXaf.push(
+      a === b
+        ? null
+        : (await quoteZonePair({ fromZoneId: a, toZoneId: b, vehicleType: opts.vehicleType, mobileDiscountXaf: 0 }))
+            .priceXaf,
+    );
+  }
+  const priceXaf = fareWithStops({ directXaf: direct.priceXaf, legsXaf, stopFeeXaf: env.STOP_FEE_XAF });
+  return {
+    ...direct,
+    priceXaf,
+    mobilePriceXaf: Math.max(MIN_FARE_XAF, priceXaf - opts.mobileDiscountXaf),
+    stops: opts.stopZoneIds.length,
+  };
+}
+
+/** "4.15,9.28;4.16,9.29" → points. At most MAX_STOPS; anything else is refused. */
+export function parseStops(raw: string | undefined): { lat: number; lng: number }[] {
+  if (!raw) return [];
+  const points = raw.split(";").map((pair) => {
+    const [lat, lng] = pair.split(",").map(Number);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) throw new ApiError(400, "bad_stops", "Stops are lat,lng;lat,lng.");
+    return { lat: lat!, lng: lng! };
+  });
+  if (points.length > MAX_STOPS) throw new ApiError(400, "too_many_stops", `At most ${MAX_STOPS} stops.`);
+  return points;
+}
+
 // --- routes ----------------------------------------------------------------
 
 const quoteQuery = z.object({
@@ -118,6 +174,8 @@ const quoteQuery = z.object({
   fromZone: z.string().optional(),
   toZone: z.string(),
   vehicleType: z.enum(["MOTO", "CAR"]).default("CAR"),
+  /** Stops on the way, "lat,lng;lat,lng". */
+  stops: z.string().optional(),
 });
 
 export function faresRouter(config: { mobileDiscountXaf: number }): Router {
@@ -172,9 +230,13 @@ export function faresRouter(config: { mobileDiscountXaf: number }): Router {
       const toZone = await prisma.zone.findUnique({ where: { code: q.toZone } });
       if (!toZone) throw new ApiError(404, "zone_not_found", "Unknown drop-off zone.");
 
+      const stopZoneIds: string[] = [];
+      for (const s of parseStops(q.stops)) stopZoneIds.push((await resolveZoneForPoint(s.lat, s.lng)).id);
+
       res.json({
-        ...(await quoteZonePair({
+        ...(await quoteWithStops({
           fromZoneId,
+          stopZoneIds,
           toZoneId: toZone.id,
           vehicleType: q.vehicleType,
           mobileDiscountXaf: config.mobileDiscountXaf,

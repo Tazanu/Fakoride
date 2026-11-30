@@ -72,3 +72,27 @@ export function isHillFare(from: FarePoint, to: FarePoint): boolean {
 export function motoFareFromCar(carPriceXaf: number, percent: number): number {
   return Math.max(MIN_FARE_XAF, roundToNearest((carPriceXaf * percent) / 100, FARE_ROUNDING_XAF));
 }
+
+/** How many stops a ride may make on the way. Two covers the school run and the market. */
+export const MAX_STOPS = 2;
+
+/**
+ * The fare for a ride with stops on the way.
+ *
+ * Each leg is priced from the table like any ride — pickup to the first stop,
+ * stop to stop, the last stop to the drop-off — and a leg that stays inside
+ * one zone costs nothing of its own (null here). Each stop adds a small fee
+ * for the minutes he waits. And it never comes to less than going straight
+ * there: a stop never makes a ride cheaper.
+ */
+export function fareWithStops(opts: {
+  directXaf: number;
+  /** One entry per leg, in order: the leg's table fare, or null inside one zone. */
+  legsXaf: (number | null)[];
+  stopFeeXaf: number;
+}): number {
+  const stops = Math.max(0, opts.legsXaf.length - 1);
+  const legs = opts.legsXaf.reduce<number>((sum, leg) => sum + (leg ?? 0), 0);
+  const total = roundToNearest(legs + stops * opts.stopFeeXaf, FARE_ROUNDING_XAF);
+  return Math.max(opts.directXaf, total, MIN_FARE_XAF);
+}

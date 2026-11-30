@@ -407,6 +407,10 @@ export default function Trip() {
           {trip.pickupNote && trip.status !== "IN_PROGRESS" && trip.status !== "COMPLETED" ? (
             <Text style={styles.herNote}>{t(S.job.herNote, { note: trip.pickupNote })}</Text>
           ) : null}
+          {/* Her stops on the way, in the order she will ask for them. */}
+          {(trip.stops ?? []).map((s, i) => (
+            <Leg key={`${s.lat},${s.lng},${i}`} label={t(S.job.stopN, { n: i + 1 })} place={s.label} zone={s.label} />
+          ))}
           <Leg label={t(S.job.drop)} place={trip.dropLabel} zone={trip.to.name} />
         </View>
 

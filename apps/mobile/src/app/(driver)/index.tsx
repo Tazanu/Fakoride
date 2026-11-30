@@ -487,6 +487,12 @@ function OfferCard({
             {offer.dropLabel}
           </Text>
         </View>
+        {/* Stops make it a longer job than its two ends — said before he decides. */}
+        {offer.stopCount ? (
+          <Text style={styles.wellNote}>
+            {offer.stopCount === 1 ? t(S.driver.oneStop) : t(S.driver.manyStops, { n: offer.stopCount })}
+          </Text>
+        ) : null}
       </View>
 
       <View style={styles.offerActions}>

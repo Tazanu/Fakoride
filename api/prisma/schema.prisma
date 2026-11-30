@@ -309,6 +309,9 @@ model Trip {
   dropLat     Float?
   dropLng     Float?
   dropLabel   String
+  /// Up to two stops on the way, in order: [{ lat, lng, label, zone }]. Null
+  /// for a ride straight there. The price already includes them.
+  stops       Json?
 
   /// Quoted before the rider committed, and never recalculated afterwards.
   priceXaf      Int

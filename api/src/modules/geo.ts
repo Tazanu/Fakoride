@@ -152,17 +152,28 @@ export function geoRouter(): Router {
           fromLng: z.coerce.number(),
           toLat: z.coerce.number(),
           toLng: z.coerce.number(),
+          /** Stops on the way, "lat,lng;lat,lng" — at most two. */
+          via: z.string().optional(),
         })
         .parse(req.query);
       const from = { lat: q.fromLat, lng: q.fromLng };
       const to = { lat: q.toLat, lng: q.toLng };
-      for (const p of [from, to]) {
+      const via = (q.via ?? "")
+        .split(";")
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((pair) => {
+          const [lat, lng] = pair.split(",").map(Number);
+          return { lat: lat ?? NaN, lng: lng ?? NaN };
+        })
+        .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+      for (const p of [from, ...via, to]) {
         const zone = await resolveZoneForPoint(p.lat, p.lng);
         if (haversineKm(p, { lat: zone.centroidLat, lng: zone.centroidLng }) > env.SERVICE_AREA_KM) {
           throw new ApiError(422, "outside_service_area", "That place is outside the area Fako Ride serves.");
         }
       }
-      res.json(await roadRoute(from, to));
+      res.json(await roadRoute(from, to, via));
     }),
   );
 

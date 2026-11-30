@@ -37,16 +37,15 @@ export const OSRM_TIMEOUT_MS = 1500;
 
 const minutesFrom = (value: number) => Math.max(1, Math.round(value));
 
-/** The straight-line guess: what every screen showed before OSRM. */
-export function estimateRoute(from: LatLng, to: LatLng): Route {
-  const km = haversineKm(from, to) * ROAD_FACTOR;
+/** The straight-line guess: what every screen showed before OSRM. Through each point in order. */
+export function estimateRoute(points: LatLng[]): Route {
+  let straight = 0;
+  for (let i = 1; i < points.length; i++) straight += haversineKm(points[i - 1]!, points[i]!);
+  const km = straight * ROAD_FACTOR;
   return {
     km: Number(km.toFixed(2)),
     minutes: minutesFrom((km / ESTIMATE_KMH) * 60),
-    line: [
-      [from.lng, from.lat],
-      [to.lng, to.lat],
-    ],
+    line: points.map((p) => [p.lng, p.lat] as [number, number]),
     source: "estimate",
   };
 }
@@ -64,13 +63,14 @@ type OsrmRouteReply = {
  */
 export async function osrmRoute(
   baseUrl: string,
-  from: LatLng,
-  to: LatLng,
+  /** Start, any stops in order, end. */
+  points: LatLng[],
   trafficFactor = DEFAULT_TRAFFIC_FACTOR,
 ): Promise<Route | null> {
+  if (points.length < 2) return null;
   const url =
     `${baseUrl.replace(/\/+$/, "")}/route/v1/driving/` +
-    `${from.lng},${from.lat};${to.lng},${to.lat}?overview=simplified&geometries=geojson`;
+    `${points.map((p) => `${p.lng},${p.lat}`).join(";")}?overview=simplified&geometries=geojson`;
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(OSRM_TIMEOUT_MS) });
     if (!res.ok) return null;

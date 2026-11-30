@@ -115,6 +115,8 @@ export type TripOffer = {
   /** Where at the pickup she is, if she said — "blue gate behind the church". */
   pickupNote: string | null;
   dropLabel: string;
+  /** Stops on the way. A longer job than its two ends suggest. */
+  stopCount?: number;
   pickupDistanceM: number;
   /** Minutes to her by road, when the server could route it. */
   pickupMinutes: number | null;
@@ -137,6 +139,8 @@ export type TripDetail = {
   drop: { lat: number; lng: number };
   /** Where at the pickup she is, if she said. */
   pickupNote: string | null;
+  /** Stops on the way, in order. */
+  stops?: { lat: number; lng: number; label: string; zone: string }[];
   /** Never present for a driver. He types what the rider reads out. */
   pin?: undefined;
   /**

@@ -19,16 +19,17 @@ export type { Route } from "./osrm";
 const CACHE_SECONDS = 600;
 
 const round = (n: number) => n.toFixed(4);
-const cacheKey = (from: LatLng, to: LatLng) =>
-  `route:${round(from.lat)},${round(from.lng)};${round(to.lat)},${round(to.lng)}`;
+const cacheKey = (points: LatLng[]) => `route:${points.map((p) => `${round(p.lat)},${round(p.lng)}`).join(";")}`;
 
 /** Said once per process, not on every request, when OSRM is down. */
 let warned = false;
 
-export async function roadRoute(from: LatLng, to: LatLng): Promise<Route> {
-  if (!env.OSRM_URL) return estimateRoute(from, to);
+/** From one point to another, through any stops on the way, in order. */
+export async function roadRoute(from: LatLng, to: LatLng, via: LatLng[] = []): Promise<Route> {
+  const points = [from, ...via, to];
+  if (!env.OSRM_URL) return estimateRoute(points);
 
-  const key = cacheKey(from, to);
+  const key = cacheKey(points);
   const cached = await redis.get(key).catch(() => null);
   if (cached) {
     try {
@@ -38,13 +39,13 @@ export async function roadRoute(from: LatLng, to: LatLng): Promise<Route> {
     }
   }
 
-  const route = await osrmRoute(env.OSRM_URL, from, to, env.ROUTE_TRAFFIC_FACTOR);
+  const route = await osrmRoute(env.OSRM_URL, points, env.ROUTE_TRAFFIC_FACTOR);
   if (!route) {
     if (!warned) {
       warned = true;
       logger.warn({ osrm: env.OSRM_URL }, "routing: OSRM did not answer — using straight-line estimates");
     }
-    return estimateRoute(from, to);
+    return estimateRoute(points);
   }
   warned = false;
   await redis.set(key, JSON.stringify(route), "EX", CACHE_SECONDS).catch(() => undefined);

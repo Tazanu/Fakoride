@@ -24,7 +24,7 @@ import { fares, geo, type Resolved } from "@/api/rider";
 import { MapButton } from "@/ui/map";
 import { BUEA, type LatLng } from "@/ui/map-frame";
 import { MapPicker } from "@/ui/map-picker";
-import { setPickedPickup } from "@/ui/picked";
+import { addPickedStop, setPickedPickup } from "@/ui/picked";
 import { findMe } from "@/ui/position";
 import { S } from "@/content/strings";
 import { useT, type Phrase } from "@/ui/i18n";
@@ -43,7 +43,7 @@ export default function PickOnMap() {
   const insets = useSafeAreaInsets();
   const t = useT();
   const { mode, startLat, startLng, fromLat, fromLng, fromName } = useLocalSearchParams<{
-    mode: "drop" | "pickup";
+    mode: "drop" | "pickup" | "stop";
     startLat?: string;
     startLng?: string;
     fromLat?: string;
@@ -51,6 +51,8 @@ export default function PickOnMap() {
     fromName?: string;
   }>();
   const forPickup = mode === "pickup";
+  /** A stop on the way: added to the booking's list, then back to confirm. */
+  const forStop = mode === "stop";
 
   const start: LatLng =
     startLat && startLng ? { lat: Number(startLat), lng: Number(startLng) } : BUEA;
@@ -91,7 +93,7 @@ export default function PickOnMap() {
   const toZone = place?.inArea ? place.zone.code : null;
   useEffect(() => {
     setPrice(null);
-    if (forPickup || !toZone || !fromLat || !fromLng) return;
+    if (forPickup || forStop || !toZone || !fromLat || !fromLng) return;
     let alive = true;
     void fares
       .quote({ fromLat: Number(fromLat), fromLng: Number(fromLng), toZone })
@@ -115,6 +117,11 @@ export default function PickOnMap() {
     if (!place || !label || !ready) return;
     if (forPickup) {
       setPickedPickup({ lat: centre.lat, lng: centre.lng, label, zone: place.zone });
+      router.back();
+      return;
+    }
+    if (forStop) {
+      addPickedStop({ lat: centre.lat, lng: centre.lng, label, zone: place.zone });
       router.back();
       return;
     }
@@ -177,7 +184,7 @@ export default function PickOnMap() {
       </View>
 
       <View style={[styles.sheet, { paddingBottom: insets.bottom + space.lg }]}>
-        <Text style={styles.title}>{t(forPickup ? S.pick.titlePickup : S.pick.titleDrop)}</Text>
+        <Text style={styles.title}>{t(forPickup ? S.pick.titlePickup : forStop ? S.pick.titleStop : S.pick.titleDrop)}</Text>
         <Text style={styles.hint}>{t(S.pick.hint)}</Text>
 
         <View style={styles.placeRow}>
@@ -207,7 +214,7 @@ export default function PickOnMap() {
           accessibilityState={{ disabled: !ready }}
           style={({ pressed }) => [styles.cta, pressed && styles.ctaPressed, !ready && styles.ctaOff]}
         >
-          <Text style={styles.ctaLabel}>{t(forPickup ? S.pick.pickMeHere : S.pick.goHere)}</Text>
+          <Text style={styles.ctaLabel}>{t(forPickup ? S.pick.pickMeHere : forStop ? S.pick.stopHere : S.pick.goHere)}</Text>
         </Pressable>
       </View>
     </View>

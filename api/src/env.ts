@@ -111,6 +111,12 @@ const schema = z.object({
    */
   MOTO_FARE_PERCENT: z.coerce.number().int().min(10).max(100).default(70),
   /**
+   * Added to the fare for each stop on the way, for the minutes he waits while
+   * she runs in. 100 is a desk guess; the legs themselves are priced from the
+   * table like any ride.
+   */
+  STOP_FEE_XAF: z.coerce.number().int().min(0).default(100),
+  /**
    * Where riders open the app in a browser (fako-ride-web). The public price
    * page links its "Book a taxi" button here; empty, the button is left out.
    */

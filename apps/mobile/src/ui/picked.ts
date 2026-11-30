@@ -35,12 +35,43 @@ export function setPickedPickup(place: PickedPlace | null): void {
 }
 
 export function usePickedPickup(): PickedPlace | null {
-  return useSyncExternalStore(
-    (fn) => {
-      listeners.add(fn);
-      return () => listeners.delete(fn);
-    },
-    () => pickup,
-    () => pickup,
-  );
+  return useSyncExternalStore(subscribe, () => pickup, () => pickup);
+}
+
+function subscribe(fn: () => void) {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
+/**
+ * Stops on the way, chosen on the map, in order — up to two.
+ *
+ * Held here for the same reason as the pickup: the picker adds one and goes
+ * back, and the confirm screen reads the list. Cleared once the ride is booked.
+ */
+let stops: PickedPlace[] = [];
+
+export const MAX_STOPS = 2;
+
+export function addPickedStop(place: PickedPlace): void {
+  if (stops.length >= MAX_STOPS) return;
+  stops = [...stops, place];
+  emit();
+}
+
+export function removePickedStop(index: number): void {
+  stops = stops.filter((_, i) => i !== index);
+  emit();
+}
+
+export function clearPickedStops(): void {
+  if (stops.length === 0) return;
+  stops = [];
+  emit();
+}
+
+export function usePickedStops(): PickedPlace[] {
+  return useSyncExternalStore(subscribe, () => stops, () => stops);
 }

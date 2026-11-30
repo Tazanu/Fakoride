@@ -36,7 +36,14 @@ import { fares, geo, trips, type PaymentMethod, type Quote, type RouteInfo, type
 import { rides } from "@/api/session";
 import { MapButton, MapPanel, Sheet } from "@/ui/map";
 import { canPickOnMap } from "@/ui/map-picker";
-import { setPickedPickup, usePickedPickup } from "@/ui/picked";
+import {
+  clearPickedStops,
+  MAX_STOPS,
+  removePickedStop,
+  setPickedPickup,
+  usePickedPickup,
+  usePickedStops,
+} from "@/ui/picked";
 import { S } from "@/content/strings";
 import { openingRide } from "@/ui/back-to-ride";
 import { useT, type Phrase } from "@/ui/i18n";
@@ -109,6 +116,17 @@ export default function Confirm() {
   /** "Blue gate behind the church" — read by the driver before he accepts. */
   const [note, setNote] = useState("");
 
+  /** Stops on the way, chosen on the map, in order — priced into the fare. */
+  const pickedStops = usePickedStops();
+  const stopsKey = pickedStops.map((s) => `${s.lat},${s.lng}`).join(";");
+
+  function addStop() {
+    router.push({
+      pathname: "/(rider)/pick",
+      params: { mode: "stop", ...(lat && lng ? { startLat: lat, startLng: lng } : {}) },
+    });
+  }
+
   function changePickup() {
     router.push({
       pathname: "/(rider)/pick",
@@ -150,7 +168,13 @@ export default function Confirm() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const attempt = async () => {
       try {
-        const fresh = await fares.quote({ fromLat: Number(lat), fromLng: Number(lng), toZone, vehicleType: vehicle });
+        const fresh = await fares.quote({
+          fromLat: Number(lat),
+          fromLng: Number(lng),
+          toZone,
+          vehicleType: vehicle,
+          stops: pickedStops,
+        });
         if (!alive) return;
         setQuote(fresh);
         setError(null);
@@ -165,7 +189,8 @@ export default function Confirm() {
       alive = false;
       if (timer) clearTimeout(timer);
     };
-  }, [toZone, lat, lng, vehicle]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toZone, lat, lng, vehicle, stopsKey]);
 
   const motoOffered =
     !!quote && motoZones.has(quote.fromZoneCode) && motoZones.has(quote.toZoneCode);
@@ -182,14 +207,14 @@ export default function Confirm() {
     if (!lat || !lng || !dropPoint) return;
     let alive = true;
     void geo
-      .route({ lat: Number(lat), lng: Number(lng) }, dropPoint)
+      .route({ lat: Number(lat), lng: Number(lng) }, dropPoint, pickedStops)
       .then((r) => alive && setPreview(r))
       .catch(() => undefined);
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lat, lng, dropPoint?.lat, dropPoint?.lng]);
+  }, [lat, lng, dropPoint?.lat, dropPoint?.lng, stopsKey]);
 
   async function book() {
     if (!toZone || !lat || !lng) return;
@@ -208,6 +233,9 @@ export default function Confirm() {
         ...(dropLat && dropLng
           ? { dropLat: Number(dropLat), dropLng: Number(dropLng), dropLabel: toName }
           : {}),
+        ...(pickedStops.length
+          ? { stops: pickedStops.map((s) => ({ lat: s.lat, lng: s.lng, label: s.label })) }
+          : {}),
         paymentMethod: payment,
         // A moto carries a second rider, so it must carry a second helmet:
         // only drivers who said they have one are offered the ride.
@@ -216,6 +244,7 @@ export default function Confirm() {
       });
       // Booked: the next ride starts from wherever she is then, not from here.
       setPickedPickup(null);
+      clearPickedStops();
       openingRide(trip.id);
       router.replace({ pathname: "/(rider)/trip/[id]", params: { id: trip.id } });
     } catch (err) {
@@ -282,6 +311,27 @@ export default function Confirm() {
             </Text>
             {canPickOnMap ? <Text style={styles.stopChange}>{t(S.home.change)}</Text> : null}
           </Pressable>
+          {/* Stops on the way, in order, each removable. */}
+          {pickedStops.map((s, i) => (
+            <View key={`${s.lat},${s.lng},${i}`}>
+              <View style={styles.stopJoin} />
+              <View style={styles.stopRow}>
+                <View style={styles.stopVia} />
+                <Text style={styles.stopText} numberOfLines={1}>
+                  {s.label}
+                </Text>
+                <Pressable
+                  onPress={() => removePickedStop(i)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t(S.confirm.removeStop)}
+                  hitSlop={12}
+                  style={({ pressed }) => [pressed && styles.pressed]}
+                >
+                  <Text style={styles.stopRemove}>✕</Text>
+                </Pressable>
+              </View>
+            </View>
+          ))}
           <View style={styles.stopJoin} />
           <View style={styles.stopRow}>
             <View style={styles.stopEnd} />
@@ -289,6 +339,15 @@ export default function Confirm() {
               {toName || quote?.toZoneCode || ""}
             </Text>
           </View>
+          {canPickOnMap && pickedStops.length < MAX_STOPS ? (
+            <Pressable
+              onPress={addStop}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.addStop, pressed && styles.pressed]}
+            >
+              <Text style={styles.stopChange}>+ {t(S.confirm.addStop)}</Text>
+            </Pressable>
+          ) : null}
           {preview ? (
             <Text style={styles.tripLength}>
               {t(S.confirm.aboutTrip, { n: preview.minutes, km: preview.km.toFixed(1) })}
@@ -455,6 +514,10 @@ const styles = StyleSheet.create({
   /* Start is a ring, end is a square. Shape, not only colour, tells them apart. */
   stopStart: { width: 10, height: 10, borderRadius: 5, borderWidth: 3, borderColor: c.action },
   stopEnd: { width: 10, height: 10, borderRadius: 2, backgroundColor: c.amber },
+  /* A stop on the way: a small filled dot, between the start ring and the end square. */
+  stopVia: { width: 8, height: 8, borderRadius: 4, marginHorizontal: 1, backgroundColor: c.inkSoft },
+  stopRemove: { ...type.bodyStrong, color: c.muted, paddingHorizontal: space.xs },
+  addStop: { marginTop: space.sm, alignSelf: "flex-start", minHeight: 32, justifyContent: "center" },
   stopJoin: { marginLeft: 4, width: 2, height: 14, backgroundColor: c.lineStrong },
   stopText: { ...type.bodyStrong, color: c.ink, flexShrink: 1, flexGrow: 1 },
   stopChange: { ...type.secondaryStrong, color: c.actionText },

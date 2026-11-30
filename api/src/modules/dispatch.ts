@@ -230,6 +230,9 @@ export async function offerToNextDriver(tripId: string): Promise<boolean> {
     // Where at the pickup she is, if she said. Read before he accepts: "behind
     // the church" can decide whether the ride is worth his while.
     pickupNote: trip.pickupNote,
+    // How many stops on the way. A ride with two stops is a longer job than
+    // its two ends suggest, and he should know before he takes it.
+    stopCount: Array.isArray(trip.stops) ? trip.stops.length : 0,
     dropLabel: trip.dropLabel,
     pickupDistanceM: Math.round(candidate.distanceM),
     // By road, when OSRM could say. "4 min away" is what he decides on;

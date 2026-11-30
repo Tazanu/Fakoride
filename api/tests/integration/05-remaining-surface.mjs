@@ -186,6 +186,14 @@ check("a trip to where you already are is refused", sameZone.status === 400 && s
 const unknownZone = await call("GET", "/fares/quote?fromZone=CHECKPOINT&toZone=NOWHERE", { token: riderToken });
 check("an unknown drop-off is a 404, not a guess", unknownZone.status === 404, JSON.stringify(unknownZone.status));
 
+// A stop on the way: Malingo Junction, between Molyko and Mile 17.
+const MALINGO = "4.1553,9.2706";
+const direct = await call("GET", "/fares/quote?fromZone=MOLYKO&toZone=MILE17", { token: riderToken });
+const viaStop = await call("GET", `/fares/quote?fromZone=MOLYKO&toZone=MILE17&stops=${MALINGO}`, { token: riderToken });
+check("a stop on the way is priced, and never below the direct fare", viaStop.status === 200 && viaStop.body.stops === 1 && viaStop.body.priceXaf >= direct.body.priceXaf, `direct ${direct.body.priceXaf} via ${JSON.stringify(viaStop.body)}`);
+const threeStops = await call("GET", `/fares/quote?fromZone=MOLYKO&toZone=MILE17&stops=${MALINGO};${MALINGO};${MALINGO}`, { token: riderToken });
+check("three stops are refused — two is the most", threeStops.status === 400 && threeStops.body.error?.code === "too_many_stops", JSON.stringify(threeStops.body));
+
 const anonQuote = await call("GET", "/fares/quote?fromZone=CHECKPOINT&toZone=UB");
 check("quoting needs an account", anonQuote.status === 401, JSON.stringify(anonQuote.status));
 
