@@ -101,6 +101,9 @@ export function geoRouter(): Router {
           town: z.town,
           elevationM: z.elevationM,
           centroid: { lat: z.centroidLat, lng: z.centroidLng },
+          // Whether motos run here (MOTO_ZONES). The app offers the moto
+          // class only when both ends of a ride say yes.
+          moto: env.MOTO_ZONES.includes(z.code),
           landmarks: z.landmarks.map((l) => ({
             name: l.name,
             aliases: l.aliases,

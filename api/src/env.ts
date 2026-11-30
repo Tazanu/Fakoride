@@ -95,6 +95,22 @@ const schema = z.object({
    * missing or sick OSRM must not stop a single ride.
    */
   /**
+   * Zones where moto (bendskin) rides are offered, by code, comma-separated —
+   * e.g. LIMBE_DOWN_BEACH,TIKO_TOWN. Empty: no moto anywhere, as since the
+   * taxi pivot. Buea runs on taxis; Limbe and Tiko still run bikes, so this is
+   * switched on zone by zone as those zones are added, never everywhere at once.
+   */
+  MOTO_ZONES: z
+    .string()
+    .default("")
+    .transform((v) => v.split(",").map((c) => c.trim().toUpperCase()).filter(Boolean)),
+  /**
+   * A moto fare as a percentage of the taxi fare for the same pair, until the
+   * pair has its own priced row. 70 is a desk guess — set it from what riders
+   * actually pay at the park.
+   */
+  MOTO_FARE_PERCENT: z.coerce.number().int().min(10).max(100).default(70),
+  /**
    * Where riders open the app in a browser (fako-ride-web). The public price
    * page links its "Book a taxi" button here; empty, the button is left out.
    */

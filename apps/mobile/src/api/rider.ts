@@ -77,7 +77,16 @@ export const complaints = {
 
 // --- where we are -----------------------------------------------------------
 
-export type Zone = { code: string; name: string; town: string; elevationM: number };
+export type Zone = {
+  code: string;
+  name: string;
+  town: string;
+  elevationM: number;
+  /** Whether moto (bendskin) rides are offered here. */
+  moto?: boolean;
+};
+
+export type VehicleType = "CAR" | "MOTO";
 
 export type Landmark = {
   name: string;
@@ -178,9 +187,10 @@ export type FareFrom = {
 };
 
 export const fares = {
-  quote: (params: { fromLat: number; fromLng: number; toZone: string }) =>
+  quote: (params: { fromLat: number; fromLng: number; toZone: string; vehicleType?: VehicleType }) =>
     api.get<Quote>(
-      `/fares/quote?fromLat=${params.fromLat}&fromLng=${params.fromLng}&toZone=${encodeURIComponent(params.toZone)}`,
+      `/fares/quote?fromLat=${params.fromLat}&fromLng=${params.fromLng}&toZone=${encodeURIComponent(params.toZone)}` +
+        (params.vehicleType ? `&vehicleType=${params.vehicleType}` : ""),
     ),
 
   /**
@@ -278,6 +288,8 @@ export type BookRequest = {
   dropLng?: number;
   dropLabel?: string;
   paymentMethod: PaymentMethod;
+  /** Taxi unless she chose a moto where motos run. */
+  vehicleType?: VehicleType;
   needsHelmet?: boolean;
   womanDriverOnly?: boolean;
 };

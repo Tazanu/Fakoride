@@ -87,15 +87,19 @@ function Details() {
   const [name, setName] = useState(me?.name ?? "");
   const [plate, setPlate] = useState("");
   const [cni, setCni] = useState("");
-  const [zones, setZones] = useState<{ code: string; name: string }[]>([]);
+  const [zones, setZones] = useState<{ code: string; name: string; moto?: boolean }[]>([]);
   const [homeZone, setHomeZone] = useState<string | null>(null);
+  /** Taxi, or a moto where motos run. Asked only once some zone allows motos. */
+  const [vehicle, setVehicle] = useState<"CAR" | "MOTO">("CAR");
+  const [spareHelmet, setSpareHelmet] = useState(false);
+  const motoSomewhere = zones.some((z) => z.moto);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Phrase | null>(null);
 
   useEffect(() => {
     void geo
       .zones()
-      .then((r) => setZones(r.zones.map((z) => ({ code: z.code, name: z.name }))))
+      .then((r) => setZones(r.zones.map((z) => ({ code: z.code, name: z.name, moto: z.moto }))))
       .catch(() => undefined);
   }, []);
 
@@ -110,6 +114,7 @@ function Details() {
         plate: plate.trim(),
         cniNumber: cni.trim(),
         ...(homeZone ? { homeZone } : {}),
+        ...(vehicle === "MOTO" ? { vehicleType: "MOTO" as const, hasSpareHelmet: spareHelmet } : {}),
       });
       await refresh();
       // Straight on to the photographs — the application is not much use
@@ -166,7 +171,49 @@ function Details() {
             </View>
           </Field>
 
-          <Field label={t(S.apply.plateOnTaxi)}>
+          {/*
+            Taxi or moto — only once motos run somewhere. Buea is taxis; a
+            Limbe or Tiko bendskin man needs to be able to say what he rides.
+          */}
+          {motoSomewhere ? (
+            <Field label={t(S.apply.whatDrive)}>
+              <View style={styles.chips}>
+                {(["CAR", "MOTO"] as const).map((v) => {
+                  const on = vehicle === v;
+                  return (
+                    <Pressable
+                      key={v}
+                      onPress={() => setVehicle(v)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: on }}
+                      accessibilityLabel={t(v === "CAR" ? S.apply.taxi : S.apply.moto)}
+                      style={({ pressed }) => [styles.chip, on && styles.chipOn, pressed && styles.pressed]}
+                    >
+                      <Text style={[styles.chipText, on && styles.chipTextOn]}>
+                        {t(v === "CAR" ? S.apply.taxi : S.apply.moto)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {vehicle === "MOTO" ? (
+                <Pressable
+                  onPress={() => setSpareHelmet((s) => !s)}
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: spareHelmet }}
+                  accessibilityLabel={t(S.apply.spareHelmet)}
+                  style={({ pressed }) => [styles.chip, styles.helmetChip, spareHelmet && styles.chipOn, pressed && styles.pressed]}
+                >
+                  <Text style={[styles.chipText, spareHelmet && styles.chipTextOn]}>
+                    {spareHelmet ? "✓ " : ""}
+                    {t(S.apply.spareHelmet)}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </Field>
+          ) : null}
+
+          <Field label={t(vehicle === "MOTO" ? S.apply.plateOnMoto : S.apply.plateOnTaxi)}>
             <TextInput
               style={[styles.input, styles.plate, plate ? styles.inputOn : null]}
               value={plate}
@@ -434,6 +481,7 @@ const styles = StyleSheet.create({
     backgroundColor: c.card,
   },
   chipOn: { borderWidth: 2, borderColor: c.actionBright, backgroundColor: c.actionTint },
+  helmetChip: { marginTop: space.sm, alignSelf: "flex-start" },
   chipText: { ...type.secondaryStrong, color: c.inkSoft },
   chipTextOn: { color: c.action },
 

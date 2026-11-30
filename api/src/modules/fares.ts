@@ -14,7 +14,13 @@ import { prisma } from "../lib/prisma";
 import { asyncHandler, ApiError, param } from "../lib/http";
 import { requireAuth } from "../middleware/auth";
 import { resolveZoneForPoint } from "./geo";
-import { computeFormulaFare, isHillFare, roadKm, MIN_FARE_XAF, type FarePoint } from "./fare-math";
+import { computeFormulaFare, isHillFare, motoFareFromCar, roadKm, MIN_FARE_XAF, type FarePoint } from "./fare-math";
+import { env } from "../env";
+
+/** Whether motos run in this zone — see MOTO_ZONES. */
+export function motoAllowedIn(zoneCode: string): boolean {
+  return env.MOTO_ZONES.includes(zoneCode.toUpperCase());
+}
 
 export * from "./fare-math";
 
@@ -50,6 +56,12 @@ export async function quoteZonePair(opts: {
   ]);
   if (!fromZone || !toZone) throw new ApiError(404, "zone_not_found", "Unknown zone.");
 
+  // A moto only where both ends run bikes. Asked anywhere else, say so — a
+  // price for a ride nobody will come to make is worse than none.
+  if (vehicleType === "MOTO" && !(motoAllowedIn(fromZone.code) && motoAllowedIn(toZone.code))) {
+    throw new ApiError(422, "moto_not_here", "Moto rides are not offered between these places.");
+  }
+
   const row = await prisma.fare.findUnique({
     where: {
       fromZoneId_toZoneId_vehicleType: {
@@ -60,7 +72,28 @@ export async function quoteZonePair(opts: {
     },
   });
 
-  const priceXaf = row?.priceXaf ?? computeFormulaFare(zonePoint(fromZone), zonePoint(toZone));
+  // For motos, only a price somebody set in the field counts. Databases seeded
+  // before the taxi pivot still hold FORMULA moto rows at what are now taxi
+  // prices; those are leftovers, not prices, and the share of the taxi fare
+  // below is the better guess until a human sets the pair.
+  const usable = row && (vehicleType === "CAR" || row.source === "FIELD") ? row : null;
+
+  let priceXaf: number;
+  if (usable) {
+    priceXaf = usable.priceXaf;
+  } else if (vehicleType === "MOTO") {
+    // No moto row yet: a share of what the taxi costs for the same pair.
+    const car = await prisma.fare.findUnique({
+      where: {
+        fromZoneId_toZoneId_vehicleType: { fromZoneId: opts.fromZoneId, toZoneId: opts.toZoneId, vehicleType: "CAR" },
+      },
+      select: { priceXaf: true },
+    });
+    const carPrice = car?.priceXaf ?? computeFormulaFare(zonePoint(fromZone), zonePoint(toZone));
+    priceXaf = motoFareFromCar(carPrice, env.MOTO_FARE_PERCENT);
+  } else {
+    priceXaf = computeFormulaFare(zonePoint(fromZone), zonePoint(toZone));
+  }
 
   return {
     fromZoneCode: fromZone.code,
@@ -69,7 +102,7 @@ export async function quoteZonePair(opts: {
     priceXaf,
     mobilePriceXaf: Math.max(MIN_FARE_XAF, priceXaf - opts.mobileDiscountXaf),
     hillFare: isHillFare(zonePoint(fromZone), zonePoint(toZone)),
-    source: row?.source ?? "FORMULA",
+    source: usable?.source ?? "FORMULA",
   };
 }
 

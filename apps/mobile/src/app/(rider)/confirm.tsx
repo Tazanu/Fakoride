@@ -22,6 +22,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   CaretLeftIcon,
+  CarIcon,
+  MotorcycleIcon,
   CheckIcon,
   CircleIcon,
   DeviceMobileIcon,
@@ -30,7 +32,7 @@ import {
   WalletIcon,
 } from "@/ui/icons";
 import { ApiError } from "@/api/client";
-import { fares, geo, trips, type PaymentMethod, type Quote, type RouteInfo } from "@/api/rider";
+import { fares, geo, trips, type PaymentMethod, type Quote, type RouteInfo, type VehicleType } from "@/api/rider";
 import { rides } from "@/api/session";
 import { MapButton, MapPanel, Sheet } from "@/ui/map";
 import { canPickOnMap } from "@/ui/map-picker";
@@ -70,6 +72,8 @@ function errorFor(err: unknown): Phrase {
       return S.confirm.alreadyRiding;
     case "rate_limited":
       return S.confirm.rateLimited;
+    case "moto_not_here":
+      return S.confirm.motoNotHere;
     case "outside_service_area":
       return S.confirm.outsideArea;
     default:
@@ -114,6 +118,19 @@ export default function Confirm() {
 
   const [quote, setQuote] = useState<Quote | null>(null);
   const [payment, setPayment] = useState<PaymentMethod>("CASH");
+
+  /**
+   * Taxi or moto. Buea runs on taxis; the moto choice appears only where both
+   * ends of the ride are zones where bikes run (MOTO_ZONES on the server).
+   */
+  const [vehicle, setVehicle] = useState<VehicleType>("CAR");
+  const [motoZones, setMotoZones] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    void geo
+      .zones()
+      .then((r) => setMotoZones(new Set(r.zones.filter((z) => z.moto).map((z) => z.code))))
+      .catch(() => undefined);
+  }, []);
   const [womanDriverOnly, setWomanDriverOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Phrase | null>(null);
@@ -133,7 +150,7 @@ export default function Confirm() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const attempt = async () => {
       try {
-        const fresh = await fares.quote({ fromLat: Number(lat), fromLng: Number(lng), toZone });
+        const fresh = await fares.quote({ fromLat: Number(lat), fromLng: Number(lng), toZone, vehicleType: vehicle });
         if (!alive) return;
         setQuote(fresh);
         setError(null);
@@ -148,7 +165,10 @@ export default function Confirm() {
       alive = false;
       if (timer) clearTimeout(timer);
     };
-  }, [toZone, lat, lng]);
+  }, [toZone, lat, lng, vehicle]);
+
+  const motoOffered =
+    !!quote && motoZones.has(quote.fromZoneCode) && motoZones.has(quote.toZoneCode);
 
   /**
    * The road she is about to pay for, before she books: drawn on the map, and
@@ -189,6 +209,9 @@ export default function Confirm() {
           ? { dropLat: Number(dropLat), dropLng: Number(dropLng), dropLabel: toName }
           : {}),
         paymentMethod: payment,
+        // A moto carries a second rider, so it must carry a second helmet:
+        // only drivers who said they have one are offered the ride.
+        ...(vehicle === "MOTO" ? { vehicleType: "MOTO" as const, needsHelmet: true } : {}),
         womanDriverOnly,
       });
       // Booked: the next ride starts from wherever she is then, not from here.
@@ -316,6 +339,37 @@ export default function Confirm() {
           )}
         </View>
 
+        {motoOffered || vehicle === "MOTO" ? (
+          <>
+            <Text style={styles.sectionLabel}>{t(S.confirm.rideIn)}</Text>
+            <View style={styles.payRow}>
+              {(["CAR", "MOTO"] as const).map((v) => {
+                const chosen = vehicle === v;
+                return (
+                  <Pressable
+                    key={v}
+                    onPress={() => setVehicle(v)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: chosen }}
+                    accessibilityLabel={t(v === "CAR" ? S.confirm.taxi : S.confirm.moto)}
+                    style={({ pressed }) => [styles.payTile, chosen && styles.payTileOn, pressed && styles.pressed]}
+                  >
+                    {v === "CAR" ? (
+                      <CarIcon size={22} color={chosen ? c.action : c.muted} />
+                    ) : (
+                      <MotorcycleIcon size={22} color={chosen ? c.action : c.muted} />
+                    )}
+                    <Text style={[styles.payLabel, chosen && styles.payLabelOn]}>
+                      {t(v === "CAR" ? S.confirm.taxi : S.confirm.moto)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {vehicle === "MOTO" ? <Text style={styles.note}>{t(S.confirm.motoHelmet)}</Text> : null}
+          </>
+        ) : null}
+
         <Text style={styles.sectionLabel}>{t(S.confirm.payWith)}</Text>
         <View style={styles.payRow}>
           {PAYMENTS.map((p) => {
@@ -370,14 +424,14 @@ export default function Confirm() {
           onPress={book}
           disabled={busy || price === null}
           accessibilityRole="button"
-          accessibilityLabel={t(S.confirm.findTaxi)}
+          accessibilityLabel={t(vehicle === "MOTO" ? S.confirm.findMoto : S.confirm.findTaxi)}
           style={({ pressed }) => [
             styles.cta,
             pressed && styles.ctaPressed,
             (busy || price === null) && styles.ctaOff,
           ]}
         >
-          {busy ? <ActivityIndicator color={c.onAction} /> : <Text style={styles.ctaLabel}>{t(S.confirm.findTaxi)}</Text>}
+          {busy ? <ActivityIndicator color={c.onAction} /> : <Text style={styles.ctaLabel}>{t(vehicle === "MOTO" ? S.confirm.findMoto : S.confirm.findTaxi)}</Text>}
         </Pressable>
       </Sheet>
     </ScrollView>

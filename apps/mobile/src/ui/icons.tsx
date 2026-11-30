@@ -39,6 +39,7 @@ export { LockIcon } from "phosphor-react-native/src/icons/Lock";
 export { MagnifyingGlassIcon } from "phosphor-react-native/src/icons/MagnifyingGlass";
 export { MapPinIcon } from "phosphor-react-native/src/icons/MapPin";
 export { MoneyIcon } from "phosphor-react-native/src/icons/Money";
+export { MotorcycleIcon } from "phosphor-react-native/src/icons/Motorcycle";
 export { MountainsIcon } from "phosphor-react-native/src/icons/Mountains";
 export { PhoneCallIcon } from "phosphor-react-native/src/icons/PhoneCall";
 export { PhoneIcon } from "phosphor-react-native/src/icons/Phone";

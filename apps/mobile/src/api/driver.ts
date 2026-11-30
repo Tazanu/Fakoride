@@ -38,6 +38,8 @@ export const onboarding = {
     plate: string;
     cniNumber: string;
     homeZone?: string;
+    /** A taxi unless he rides a moto where motos run. */
+    vehicleType?: "CAR" | "MOTO";
     gender?: "UNSPECIFIED" | "WOMAN" | "MAN";
     hasSpareHelmet?: boolean;
   }) =>
@@ -293,7 +295,7 @@ export const money = {
 
 export const geo = {
   zones: () =>
-    api.get<{ zones: { code: string; name: string; town: string; elevationM: number }[] }>("/geo/zones", {
+    api.get<{ zones: { code: string; name: string; town: string; elevationM: number; moto?: boolean }[] }>("/geo/zones", {
       anonymous: true,
     }),
 

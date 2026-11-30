@@ -64,3 +64,11 @@ export function computeFormulaFare(from: FarePoint, to: FarePoint): number {
 export function isHillFare(from: FarePoint, to: FarePoint): boolean {
   return to.elevationM - from.elevationM >= HILL_FARE_CLIMB_M;
 }
+
+/**
+ * A moto fare from the taxi fare for the same pair, when nobody has priced the
+ * pair for motos yet: a share of the taxi price, in 50s, never under the floor.
+ */
+export function motoFareFromCar(carPriceXaf: number, percent: number): number {
+  return Math.max(MIN_FARE_XAF, roundToNearest((carPriceXaf * percent) / 100, FARE_ROUNDING_XAF));
+}

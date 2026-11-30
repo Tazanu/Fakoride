@@ -76,3 +76,16 @@ describe("roundToNearest", () => {
     expect(roundToNearest(224, 50)).toBe(200);
   });
 });
+
+describe("a moto fare from the taxi fare", () => {
+  it("is the given share of the taxi price, in 50s", async () => {
+    const { motoFareFromCar } = await import("../src/modules/fare-math");
+    expect(motoFareFromCar(600, 70)).toBe(400); // 420 rounds to 400
+    expect(motoFareFromCar(1000, 70)).toBe(700);
+  });
+
+  it("never goes under the floor nobody quotes below", async () => {
+    const { motoFareFromCar, MIN_FARE_XAF } = await import("../src/modules/fare-math");
+    expect(motoFareFromCar(200, 50)).toBe(MIN_FARE_XAF);
+  });
+});
