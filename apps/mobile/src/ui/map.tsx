@@ -8,8 +8,9 @@
  * re-derived with a different negative margin on each screen.
  *
  * **Two maps, one component.** In an installed build this is OpenStreetMap,
- * drawn by MapLibre out of a single 2.8 MB PMTiles archive holding the whole of
- * Fako Division down to zoom 15. The archive ships inside the app, so the map
+ * drawn by MapLibre out of a single 4.2 MB PMTiles archive holding the whole of
+ * Fako Division, Idenau to Muyuka, down to zoom 14 (scripts/build-map.mjs
+ * makes it; `npm run map:build` refreshes it). The archive ships inside the app, so the map
  * costs nothing to load, bills nobody per view, and works with no signal on the
  * Soppo climb. Her position, the taxi coming for her and where she is going are
  * real coordinates on it.

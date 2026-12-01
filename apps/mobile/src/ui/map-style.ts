@@ -15,7 +15,7 @@
  * to solve. The app puts its own names on the map, and they are better.
  *
  * The second is that labels need glyph files. Leaving them out keeps the whole
- * basemap to one 2.8 MB file with nothing to fetch, which is what makes it work
+ * basemap to one 4.2 MB file with nothing to fetch, which is what makes it work
  * on the Soppo climb with no signal.
  */
 

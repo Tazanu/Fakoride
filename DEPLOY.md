@@ -231,7 +231,7 @@ in `apps/mobile/assets/`.
 ## Known limitations, on purpose
 
 - **The real map only shows in the installed app.** The build from step 8 draws
-  OpenStreetMap from a 2.8 MB file of Fako bundled inside the app — no map bill,
+  OpenStreetMap from a 4.2 MB file of Fako bundled inside the app — no map bill,
   works without signal — with her dot, the taxi and where she is going. Expo Go
   cannot load the map library, so there it shows the old drawing instead. The map
   has compiled and bundled here but has never run on a phone: step 8's build is its

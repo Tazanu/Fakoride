@@ -46,6 +46,7 @@
     "phone": "node scripts/phone.mjs",
     "phone:go": "node scripts/phone.mjs --go",
     "phone:link": "node scripts/phone.mjs --link-only",
+    "map:build": "node scripts/build-map.mjs",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",

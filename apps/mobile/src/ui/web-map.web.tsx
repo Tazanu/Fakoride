@@ -2,12 +2,12 @@
  * The real map, in a browser.
  *
  * MapLibre React Native is native code and has no web build, so in a browser
- * the same map is drawn by MapLibre GL JS instead: the same 2.8 MB PMTiles
+ * the same map is drawn by MapLibre GL JS instead: the same 4.2 MB PMTiles
  * archive of Fako, the same style from `map-style.ts`, the same three marks.
  *
  * The archive is fetched once, whole, and read from memory. Asking for byte
  * ranges would be lighter, but Metro's dev server and a static host do not
- * all answer Range requests, and 2.8 MB once is a fair price for a map that
+ * all answer Range requests, and 4.2 MB once is a fair price for a map that
  * then never touches the network again.
  */
 
