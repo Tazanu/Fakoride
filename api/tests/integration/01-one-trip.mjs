@@ -150,7 +150,7 @@ check("the rider sees a driver count, not positions", nearby.body.driversNearby 
 
 const boardBefore = await call("GET", "/demand/zones", { token: driverToken });
 const cpBefore = boardBefore.body.zones?.find((z) => z.zone === "CHECKPOINT");
-check("the board is driver-only and lists every zone", boardBefore.body.zones?.length === 14, `len=${boardBefore.body.zones?.length}`);
+check("the board is driver-only and lists every zone", boardBefore.body.zones?.length === 20, `len=${boardBefore.body.zones?.length}`);
 check("a zone with a bike and no riders reads QUIET", cpBefore?.level === "QUIET", JSON.stringify(cpBefore));
 const boardAsRider = await call("GET", "/demand/zones", { token: riderToken });
 check("a rider cannot read the supply board", boardAsRider.status === 403);

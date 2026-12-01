@@ -134,7 +134,7 @@ await call("POST", "/drivers/online", { token: driverToken, body: CHECKPOINT });
 
 console.log("\n=== the gazetteer, which the rider home screen opens with ===");
 const zones = await call("GET", "/geo/zones");
-check("every zone is served, without signing in", zones.body.zones?.length === 14, JSON.stringify(zones.body.zones?.length));
+check("every zone is served, without signing in", zones.body.zones?.length === 20, JSON.stringify(zones.body.zones?.length));
 const checkpoint = zones.body.zones?.find((z) => z.code === "CHECKPOINT");
 check("a zone carries its centroid and elevation", checkpoint?.centroid?.lat === 4.1531 && checkpoint?.elevationM === 470, JSON.stringify(checkpoint?.elevationM));
 check("and the landmarks people actually name", checkpoint?.landmarks?.some((l) => l.name === "Checkpoint"), JSON.stringify(checkpoint?.landmarks?.map((l) => l.name)));
