@@ -82,10 +82,12 @@ later are never overwritten.
      (`+237670000000,+237680000000`). The API will not start without it.
    - `SUPPORT_PHONE` — the number riders and drivers are told to call. It shows on
      the account screen as "Call Fako Ride". Leave it empty and that row hides.
-5. The plan is set to **starter**. The free plan sleeps after 15 idle minutes, and
-   while asleep offers stop moving to the next driver and payments stop being
-   checked. To start on free anyway, change `plan: starter` to `plan: free` in
-   `render.yaml`.
+5. **For now everything is on Render's free plans**, for trying it out. The free
+   API sleeps after 15 idle minutes, and while asleep offers stop moving to the
+   next driver and payments stop being checked; the routing server is left out
+   (it has no free plan), so arrival times are straight-line estimates. Before
+   real riders: add a card, set the API's `plan:` back to `starter` in
+   `render.yaml`, and uncomment `fako-ride-osrm` and `OSRM_URL` there.
 
 The API **will not start** until steps 6 and 7 are done. That is on purpose: in
 production it refuses to run with no real SMS or no real payments, because both
