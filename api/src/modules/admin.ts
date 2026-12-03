@@ -18,10 +18,16 @@ import { prisma } from "../lib/prisma";
 import { ApiError, asyncHandler, param } from "../lib/http";
 import { adminDocumentsRouter, REQUIRED_KINDS } from "./documents/routes";
 import { requireAuth } from "../middleware/auth";
-import { clearDriverPosition } from "../lib/presence";
-import { FARE_ROUNDING_XAF, MIN_FARE_XAF } from "./fare-math";
+import { clearDriverPosition, driverPosition } from "../lib/presence";
+import { redis, driverSeenKey } from "../lib/redis";
+import { driversOnATrip } from "./dispatch";
+import { resolveZoneForPoint } from "./geo";
+import { FARE_ROUNDING_XAF, MIN_FARE_XAF, haversineKm } from "./fare-math";
 import { adminPaymentsRouter } from "./payments/routes";
 import { logger } from "../lib/logger";
+import { cancelTripFromOutside, completeTrip } from "./trips";
+import { tellDriver } from "../lib/driver-notice";
+import { emitToDriver } from "../realtime";
 
 // --- the verification queue ------------------------------------------------
 
@@ -108,6 +114,54 @@ export function adminRouter(): Router {
           hasDocuments: d._count.documents >= REQUIRED_KINDS.length,
         })),
       });
+    }),
+  );
+
+  /**
+   * Who is online right now, where, and whether a ride can reach him.
+   *
+   * The question ops gets asked first ("is anybody working in Molyko?") and the
+   * one a tester needs when a booking finds nobody: is the driver online, did
+   * his phone put him where he thinks it did, and has it been heard from
+   * lately. A driver silent for longer than DRIVER_STALE_AFTER_SECONDS is
+   * still listed, flagged, because that is exactly the one worth phoning.
+   */
+  router.get(
+    "/drivers/online",
+    asyncHandler(async (_req, res) => {
+      const drivers = await prisma.driver.findMany({
+        where: { online: true, status: "ACTIVE" },
+        include: { user: { select: { name: true, phone: true } } },
+        orderBy: { lastSeenAt: "desc" },
+        take: 200,
+      });
+      const ids = drivers.map((d) => d.id);
+      const [seen, carrying] = await Promise.all([
+        ids.length ? redis.mget(ids.map(driverSeenKey)) : Promise.resolve([] as (string | null)[]),
+        driversOnATrip(ids),
+      ]);
+
+      const rows = await Promise.all(
+        drivers.map(async (d, i) => {
+          const at = await driverPosition(d.id, d.vehicleType).catch(() => null);
+          const zone = at ? await resolveZoneForPoint(at.lat, at.lng).catch(() => null) : null;
+          const km = at && zone ? haversineKm(at, { lat: zone.centroidLat, lng: zone.centroidLng }) : null;
+          const heardAt = seen[i] ? Number(seen[i]) : null;
+          return {
+            id: d.id,
+            name: d.user.name,
+            phone: d.user.phone,
+            plate: d.plate,
+            near: zone?.name ?? null,
+            kmFromZone: km === null ? null : Math.round(km * 10) / 10,
+            /** Seconds since his phone last reported; null when it has gone quiet. */
+            heardSecondsAgo: heardAt ? Math.max(0, Math.round((Date.now() - heardAt) / 1000)) : null,
+            onARide: carrying.has(d.id),
+          };
+        }),
+      );
+
+      res.json({ drivers: rows });
     }),
   );
 
@@ -214,6 +268,7 @@ export function adminRouter(): Router {
         }),
       ]);
 
+      tellDriver(driver.id, "approved");
       logger.info({ driverId: driver.id, by: req.user!.sub, missingDocuments: missing }, "driver verified");
       res.json({ id: updated.id, status: updated.status, verifiedAt: updated.verifiedAt });
     }),
@@ -233,6 +288,7 @@ export function adminRouter(): Router {
         }),
       ]);
       await clearDriverPosition(driver.id, driver.vehicleType);
+      tellDriver(driver.id, "refused", reason);
 
       res.json({ id: driver.id, status: "REJECTED" });
     }),
@@ -259,6 +315,9 @@ export function adminRouter(): Router {
         }),
       ]);
       await clearDriverPosition(driver.id, driver.vehicleType);
+      // His app, if it is open, flips its switch now rather than at his next tap.
+      emitToDriver(driver.id, "driver:offline", { reason: "suspended" });
+      tellDriver(driver.id, "suspended", reason);
 
       logger.warn({ driverId: driver.id, by: req.user!.sub, reason }, "driver suspended");
       res.json({ id: driver.id, status: "SUSPENDED" });
@@ -284,6 +343,7 @@ export function adminRouter(): Router {
           data: { driverId: driver.id, action: "REINSTATED", by: req.user!.sub, note: note ?? null },
         }),
       ]);
+      tellDriver(driver.id, "reinstated");
 
       res.json({ id: driver.id, status: "ACTIVE" });
     }),
@@ -438,6 +498,7 @@ export function adminRouter(): Router {
               "CANCELLED_BY_RIDER",
               "CANCELLED_BY_DRIVER",
               "NO_DRIVER_FOUND",
+              "CANCELLED_BY_OPS",
             ])
             .default("LIVE"),
           limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -467,6 +528,8 @@ export function adminRouter(): Router {
           driver: t.driver?.user.name ?? null,
           plate: t.driver?.plate ?? null,
           requestedAt: t.requestedAt,
+          acceptedAt: t.acceptedAt,
+          startedAt: t.startedAt,
           /** How long this rider has been waiting, for the ones still unmatched. */
           waitingSeconds:
             t.acceptedAt || !LIVE_STATUSES.includes(t.status as (typeof LIVE_STATUSES)[number])
@@ -474,6 +537,45 @@ export function adminRouter(): Router {
               : Math.round((Date.now() - t.requestedAt.getTime()) / 1000),
         })),
       });
+    }),
+  );
+
+  /**
+   * End a ride from the console.
+   *
+   * The board could only watch. A ride whose driver's phone died stayed "in
+   * progress" for good, and because a rider may have one ride running, she
+   * could not book again — with nobody able to do anything about it.
+   *
+   * Two ways to end one, and the difference is money:
+   *
+   *   complete   the ride happened. The fare is written exactly as if the
+   *              driver had pressed Finish, and a mobile fare is charged.
+   *   cancel     it did not, or nobody can say. Nothing is written or charged.
+   *
+   * Both need a sentence saying why, kept on the ride with who typed it.
+   */
+  const endSchema = z.object({ reason: z.string().trim().min(5).max(500) });
+
+  router.post(
+    "/trips/:id/complete",
+    asyncHandler(async (req, res) => {
+      const { reason } = endSchema.parse(req.body);
+      const tripId = param(req, "id");
+      const fare = await completeTrip(tripId, req.user!.sub, { endedByOps: true, reason });
+      logger.info({ tripId, by: req.user!.sub }, "ops completed a ride");
+      res.json({ status: "COMPLETED", payment: fare ? { id: fare.id, status: fare.status } : null });
+    }),
+  );
+
+  router.post(
+    "/trips/:id/cancel",
+    asyncHandler(async (req, res) => {
+      const { reason } = endSchema.parse(req.body);
+      const tripId = param(req, "id");
+      await cancelTripFromOutside(tripId, req.user!.sub, reason);
+      logger.info({ tripId, by: req.user!.sub }, "ops cancelled a ride");
+      res.json({ status: "CANCELLED_BY_OPS" });
     }),
   );
 

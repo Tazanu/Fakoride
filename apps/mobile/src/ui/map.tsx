@@ -8,8 +8,9 @@
  * re-derived with a different negative margin on each screen.
  *
  * **Two maps, one component.** In an installed build this is OpenStreetMap,
- * drawn by MapLibre out of a single 2.8 MB PMTiles archive holding the whole of
- * Fako Division down to zoom 15. The archive ships inside the app, so the map
+ * drawn by MapLibre out of a single 4.2 MB PMTiles archive holding the whole of
+ * Fako Division, Idenau to Muyuka, down to zoom 14 (scripts/build-map.mjs
+ * makes it; `npm run map:build` refreshes it). The archive ships inside the app, so the map
  * costs nothing to load, bills nobody per view, and works with no signal on the
  * Soppo climb. Her position, the taxi coming for her and where she is going are
  * real coordinates on it.
@@ -26,7 +27,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { StyleSheet, View, type ViewStyle } from "react-native";
+import { Platform, StyleSheet, View, type ViewStyle } from "react-native";
 import Svg, { Circle, Path, Rect } from "react-native-svg";
 import { Asset } from "expo-asset";
 import { isRunningInExpoGo } from "expo";
@@ -34,8 +35,11 @@ import type { CameraRef, StyleSpecification } from "@maplibre/maplibre-react-nat
 import { S } from "@/content/strings";
 import { useT } from "@/ui/i18n";
 import { mapPalette, palette, radius, space } from "@/theme";
+import { CLOSE_ZOOM, frameView, type LatLng } from "./map-frame";
+import { ROUTE_CASING_PAINT, ROUTE_LAYOUT, ROUTE_LINE_PAINT, routeFeature } from "./route-style";
 import { fakoStyle } from "./map-style";
 import { Rise } from "./motion";
+import { WebMap } from "./web-map";
 
 const c = palette("light");
 const map = mapPalette;
@@ -43,7 +47,7 @@ const map = mapPalette;
 /** How far the sheet is pulled up over the map. Straight from the canvas. */
 const OVERLAP = 26;
 
-export type LatLng = { lat: number; lng: number };
+export type { LatLng };
 /** A place in the sketch, as a fraction of its width and height. */
 type SketchPoint = { x: number; y: number };
 
@@ -51,7 +55,8 @@ type MapLibreModule = typeof import("@maplibre/maplibre-react-native");
 
 /** The real map's library, or null where it cannot run. Resolved once. */
 const MapLibre: MapLibreModule | null = (() => {
-  if (isRunningInExpoGo()) return null;
+  // In a browser the map is MapLibre GL JS instead — see web-map.web.tsx.
+  if (Platform.OS === "web" || isRunningInExpoGo()) return null;
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     return require("@maplibre/maplibre-react-native") as MapLibreModule;
@@ -62,18 +67,7 @@ const MapLibre: MapLibreModule | null = (() => {
 })();
 
 /** Whether this build draws the real map. */
-export const hasRealMap = MapLibre !== null;
-
-/**
- * Buea, when we have nothing better.
- *
- * Never a silent fallback for a missing fix — the screens say "finding you"
- * in their own words. This is only so the map has somewhere to open.
- */
-const BUEA: LatLng = { lat: 4.1527, lng: 9.2415 };
-
-/** Close enough to read a junction, wide enough to see where you are going. */
-const CLOSE_ZOOM = 14.5;
+export const hasRealMap = MapLibre !== null || Platform.OS === "web";
 
 type PanelProps = {
   height: number;
@@ -84,6 +78,12 @@ type PanelProps = {
   /** Where she is going. The amber pin. */
   destination?: LatLng | null;
   /**
+   * The road between them, as [lng, lat] pairs — from the API's routing. A
+   * straight two-point line when routing could only estimate; nothing at all
+   * when there is no route yet.
+   */
+  route?: [number, number][] | null;
+  /**
    * Where the sketch puts things, for builds without the real map. Fractions
    * of the panel, chosen per screen so each composition reads as before.
    */
@@ -92,20 +92,35 @@ type PanelProps = {
 };
 
 export function MapPanel(props: PanelProps) {
+  if (Platform.OS === "web") return <BrowserMap {...props} />;
   return MapLibre ? <RealMap {...props} lib={MapLibre} /> : <SketchMap {...props} />;
 }
 
-function RealMap({ height, here, driver, destination, children, lib }: PanelProps & { lib: MapLibreModule }) {
-  // MapView, not Map: the library's name would shadow JavaScript's own Map.
-  const { Camera, Map: MapView, Marker } = lib;
+function BrowserMap({ height, here, driver, destination, route, children }: PanelProps) {
   const t = useT();
+  return (
+    <WebMap
+      height={height}
+      here={here}
+      driver={driver}
+      destination={destination}
+      route={route}
+      label={t(S.signIn.mapOfArea)}
+      bottomInset={OVERLAP + space.sm}
+    >
+      {children}
+    </WebMap>
+  );
+}
 
-  /**
-   * The archive, resolved to a path on this device.
-   *
-   * Bundled rather than downloaded, so this is a copy already inside the app;
-   * `downloadAsync` only unpacks it and hands back where it landed.
-   */
+/**
+ * The Fako map style, once the bundled archive is on this device.
+ *
+ * Bundled rather than downloaded, so the archive is a copy already inside the
+ * app; `downloadAsync` only unpacks it and hands back where it landed. Null
+ * until then. Shared by every native map — the panel here and the picker.
+ */
+export function useNativeFakoStyle(): StyleSpecification | null {
   const [uri, setUri] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -120,8 +135,17 @@ function RealMap({ height, here, driver, destination, children, lib }: PanelProp
       alive = false;
     };
   }, []);
+  return useMemo(() => (uri ? (fakoStyle(uri) as StyleSpecification) : null), [uri]);
+}
 
-  const style = useMemo(() => (uri ? (fakoStyle(uri) as StyleSpecification) : null), [uri]);
+/** The native map library, for the picker. Null where only the sketch can draw. */
+export const nativeMapLibre = MapLibre;
+
+function RealMap({ height, here, driver, destination, route, children, lib }: PanelProps & { lib: MapLibreModule }) {
+  // MapView, not Map: the library's name would shadow JavaScript's own Map.
+  const { Camera, Map: MapView, Marker, GeoJSONSource, Layer } = lib;
+  const t = useT();
+  const style = useNativeFakoStyle();
 
   /**
    * Frame whatever we actually know about: the midpoint of every point we
@@ -130,21 +154,8 @@ function RealMap({ height, here, driver, destination, children, lib }: PanelProp
    */
   const points = [here, driver, destination].filter(Boolean) as LatLng[];
   const key = JSON.stringify(points);
-  const view = useMemo(() => {
-    if (points.length === 0) return { centre: BUEA, zoom: CLOSE_ZOOM };
-    const lats = points.map((p) => p.lat);
-    const lngs = points.map((p) => p.lng);
-    const centre = {
-      lat: (Math.min(...lats) + Math.max(...lats)) / 2,
-      lng: (Math.min(...lngs) + Math.max(...lngs)) / 2,
-    };
-    const span = Math.max(Math.max(...lats) - Math.min(...lats), Math.max(...lngs) - Math.min(...lngs));
-    if (span < 0.004) return { centre, zoom: CLOSE_ZOOM };
-    // Each zoom level halves what fits: 0.008 degrees is about a kilometre
-    // here, which wants roughly zoom 14.
-    return { centre, zoom: Math.max(11.5, Math.min(CLOSE_ZOOM, Math.log2(0.36 / span))) };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const view = useMemo(() => frameView(points), [key]);
 
   /**
    * Keep up with what we learn. The first render usually has no fix yet, and
@@ -175,6 +186,14 @@ function RealMap({ height, here, driver, destination, children, lib }: PanelProp
           scaleBar={false}
         >
           <Camera ref={camera} initialViewState={{ center: [view.centre.lng, view.centre.lat], zoom: view.zoom }} />
+
+          {/* The road, under the pins: a white casing, then the route colour. */}
+          {route && route.length >= 2 ? (
+            <GeoJSONSource id="route" data={routeFeature(route)}>
+              <Layer id="route-casing" type="line" layout={ROUTE_LAYOUT} paint={ROUTE_CASING_PAINT} />
+              <Layer id="route-line" type="line" layout={ROUTE_LAYOUT} paint={ROUTE_LINE_PAINT} />
+            </GeoJSONSource>
+          ) : null}
 
           {destination ? (
             <Marker lngLat={[destination.lng, destination.lat]}>

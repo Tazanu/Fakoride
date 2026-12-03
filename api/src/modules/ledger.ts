@@ -13,8 +13,17 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { env } from "../env";
 import { logger } from "../lib/logger";
-import { serviceDate, serviceDateKey, startOfServiceDay, startOfServiceWeek, WAT_OFFSET_MINUTES } from "../lib/time";
-import { foldEarningsDays, type EarningsDay } from "./earnings-math";
+import {
+  overdueFeeCutoff,
+  serviceDate,
+  serviceDateKey,
+  startOfServiceDay,
+  startOfServiceWeek,
+  WAT_OFFSET_MINUTES,
+} from "../lib/time";
+import { compareWithCommission, foldEarningsDays, type CommissionComparison, type EarningsDay } from "./earnings-math";
+import { weekBonus } from "./bonuses";
+import type { BonusProgress } from "./bonus-math";
 
 export { foldEarningsDays } from "./earnings-math";
 export type { EarningsDay, FeeRow, LedgerRow } from "./earnings-math";
@@ -64,6 +73,7 @@ export async function recordFare(tripId: string): Promise<void> {
  * tomorrow's earnings — see lib/time.
  */
 export async function ensureAccessFee(driverId: string, when: Date = new Date()): Promise<void> {
+  if (!env.CHARGE_ACCESS_FEES) return;
   const date = serviceDate(when);
 
   try {
@@ -87,6 +97,39 @@ export async function ensureAccessFee(driverId: string, when: Date = new Date())
   }
 }
 
+export type OverdueFees = {
+  /** Total of the fees old enough to stop him. Zero means he may go online. */
+  owedXaf: number;
+  /** The service days they are for, oldest first, as `YYYY-MM-DD`. */
+  days: string[];
+};
+
+/**
+ * The access fees a driver has left unpaid for too long.
+ *
+ * The fee is the only thing Fako Ride charges for. It was raised every day and
+ * asked for four times, and after the fourth refusal nothing happened at all:
+ * a driver who kept his MoMo empty drove for nothing, for as long as he liked.
+ * Now a fee that has aged past ACCESS_FEE_BLOCK_AFTER_DAYS stops him going
+ * online until it is paid. Fees still inside their grace are not counted —
+ * a man whose debit failed this morning must be able to earn the money today.
+ */
+export async function overdueAccessFees(driverId: string, now: Date = new Date()): Promise<OverdueFees> {
+  if (!env.CHARGE_ACCESS_FEES) return { owedXaf: 0, days: [] };
+  const cutoff = overdueFeeCutoff(now, env.ACCESS_FEE_BLOCK_AFTER_DAYS);
+  if (!cutoff) return { owedXaf: 0, days: [] };
+
+  const charges = await prisma.accessFeeCharge.findMany({
+    where: { driverId, paid: false, serviceDate: { lte: cutoff } },
+    orderBy: { serviceDate: "asc" },
+    select: { serviceDate: true, amountXaf: true },
+  });
+  return {
+    owedXaf: charges.reduce((sum, c) => sum + c.amountXaf, 0),
+    days: charges.map((c) => c.serviceDate.toISOString().slice(0, 10)),
+  };
+}
+
 export type DriverBalance = {
   earnedXaf: number;
   feesXaf: number;
@@ -108,8 +151,12 @@ export async function driverBalance(driverId: string, since: Date): Promise<Driv
     if (e.type === "FARE_CASH" || e.type === "FARE_MOBILE") {
       earnedXaf += e.amountXaf;
       tripCount += 1;
+    } else if (e.type === "DISCOUNT_TOPUP" || e.type === "BONUS") {
+      earnedXaf += e.amountXaf;
     } else if (e.type === "ACCESS_FEE") {
-      feesXaf += Math.abs(e.amountXaf);
+      // Negated, not made absolute: a fee is written negative, and a waived
+      // one is written back positive and has to cancel it rather than double it.
+      feesXaf += -e.amountXaf;
     }
     // A PAYOUT is money reaching him, not money taken from him: it moves what
     // we are holding into his own MoMo and must never read as a fee. An
@@ -131,6 +178,10 @@ export type WeekEarnings = {
   tripCount: number;
   daysWorked: number;
   feesPaidCount: number;
+  /** The same fares under a 20% commission, against the day fees paid here. */
+  commission: CommissionComparison;
+  /** How far along this week's ride bonuses he is. Null when bonuses are off. */
+  bonus: BonusProgress | null;
 };
 
 /** The earnings screen: Monday to Sunday, in Cameroon time. */
@@ -168,6 +219,8 @@ export async function weeklyEarnings(driverId: string, at: Date = new Date()): P
     tripCount: days.reduce((sum, d) => sum + d.tripCount, 0),
     daysWorked: days.filter((d) => d.worked).length,
     feesPaidCount: fees.filter((f) => f.paid).length,
+    commission: compareWithCommission(earnedXaf, feesXaf),
+    bonus: await weekBonus(driverId, at),
   };
 }
 
@@ -190,21 +243,24 @@ export async function todaySummary(driverId: string, at: Date = new Date()): Pro
       where: {
         driverId,
         createdAt: { gte: dayStart },
-        type: { in: ["FARE_CASH", "FARE_MOBILE"] },
+        type: { in: ["FARE_CASH", "FARE_MOBILE", "DISCOUNT_TOPUP", "BONUS"] },
       },
-      select: { amountXaf: true },
+      select: { amountXaf: true, type: true },
     }),
-    prisma.accessFeeCharge.findUnique({
-      where: { driverId_serviceDate: { driverId, serviceDate: serviceDate(at) } },
-      select: { amountXaf: true, paid: true },
-    }),
+    // Fees switched off: today costs him nothing, whatever was raised before.
+    env.CHARGE_ACCESS_FEES
+      ? prisma.accessFeeCharge.findUnique({
+          where: { driverId_serviceDate: { driverId, serviceDate: serviceDate(at) } },
+          select: { amountXaf: true, paid: true },
+        })
+      : Promise.resolve(null),
   ]);
 
   const earnedXaf = fares.reduce((sum, f) => sum + f.amountXaf, 0);
 
   return {
     date: serviceDateKey(at),
-    tripCount: fares.length,
+    tripCount: fares.filter((f) => f.type === "FARE_CASH" || f.type === "FARE_MOBILE").length,
     earnedXaf,
     commissionXaf: 0,
     accessFee: fee ? { amountXaf: fee.amountXaf, paid: fee.paid } : null,

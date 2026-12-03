@@ -38,6 +38,13 @@ export function apiBaseUrl(): string {
   const host = hostUri?.split(":")[0];
   if (host) return `http://${host}:4000`;
 
+  // In a laptop browser (press w in the Expo terminal) there is no bundler
+  // host to borrow, but the page itself was served from the laptop, so the API
+  // is on the same machine. Without this the browser asked the emulator's
+  // address below and every screen said "no connection".
+  const page = (globalThis as { location?: { hostname?: string } }).location?.hostname;
+  if (page) return `http://${page}:4000`;
+
   // Android emulator's alias for the host machine. Better than a blank screen.
   return "http://10.0.2.2:4000";
 }
@@ -56,6 +63,8 @@ export class ApiError extends Error {
     message: string,
     readonly status: number,
     readonly offline = false,
+    /** Whatever the server attached: the numbers a message needs, mostly. */
+    readonly details?: unknown,
   ) {
     super(message);
     this.name = "ApiError";
@@ -137,13 +146,13 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   }
 
   if (!res.ok) {
-    const err = (payload as { error?: { code?: string; message?: string } } | null)?.error;
+    const err = (payload as { error?: { code?: string; message?: string; details?: unknown } } | null)?.error;
     const code = err?.code ?? `http_${res.status}`;
     if (res.status === 401 && code !== "wrong_code" && code !== "code_expired") {
       // The token is gone or stale. A failed sign-in attempt is not that.
       onUnauthorised?.();
     }
-    throw new ApiError(code, err?.message ?? `Request failed (${res.status})`, res.status);
+    throw new ApiError(code, err?.message ?? `Request failed (${res.status})`, res.status, false, err?.details);
   }
 
   return payload as T;
@@ -158,7 +167,7 @@ export const api = {
     request<T>(path, { ...opts, method: "PATCH", body }),
   put: <T>(path: string, body?: unknown, opts?: Omit<RequestOptions, "method" | "body">) =>
     request<T>(path, { ...opts, method: "PUT", body }),
-  delete: <T>(path: string, opts?: Omit<RequestOptions, "method" | "body">) =>
+  delete: <T>(path: string, opts?: Omit<RequestOptions, "method">) =>
     request<T>(path, { ...opts, method: "DELETE" }),
 };
 

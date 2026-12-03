@@ -6,8 +6,9 @@
  * rendering `undefined` in front of a driver on the roadside.
  */
 
-import { api } from "./client";
-import type { DriverStatus } from "./session";
+import { api, setToken } from "./client";
+import type { DriverStatus, Fare } from "./session";
+import type { TripRoute } from "./rider";
 
 // --- shared shapes ----------------------------------------------------------
 
@@ -21,7 +22,9 @@ export type TripStatus =
   | "COMPLETED"
   | "CANCELLED_BY_RIDER"
   | "CANCELLED_BY_DRIVER"
-  | "NO_DRIVER_FOUND";
+  | "NO_DRIVER_FOUND"
+  /** Ended by Fako Ride itself — an operator, or the watchdog. Nothing charged. */
+  | "CANCELLED_BY_OPS";
 
 // As in rider.ts: one session module, re-exported where screens expect it.
 export { auth } from "./session";
@@ -35,9 +38,19 @@ export const onboarding = {
     plate: string;
     cniNumber: string;
     homeZone?: string;
+    /** A taxi unless he rides a moto where motos run. */
+    vehicleType?: "CAR" | "MOTO";
     gender?: "UNSPECIFIED" | "WOMAN" | "MAN";
     hasSpareHelmet?: boolean;
-  }) => api.post<{ id: string; status: DriverStatus; next: string }>("/drivers/apply", body),
+  }) =>
+    api
+      .post<{ id: string; status: DriverStatus; next: string; token?: string }>("/drivers/apply", body)
+      .then(async (res) => {
+        // He signed in as a rider; this is the token that says he is a driver.
+        // Kept before anything else is asked, or the next request is refused.
+        if (res.token) await setToken(res.token);
+        return res;
+      }),
 
   updateProfile: (body: { gender?: "UNSPECIFIED" | "WOMAN" | "MAN"; hasSpareHelmet?: boolean; homeZone?: string }) =>
     api.patch<{ gender: string; hasSpareHelmet: boolean; homeZoneId: string | null }>("/drivers/me", body),
@@ -79,7 +92,13 @@ export const shift = {
   goOffline: () => api.post<{ online: false }>("/drivers/offline"),
 
   /** The fallback. In normal operation position rides the socket instead. */
-  pushPosition: (lat: number, lng: number) => api.post<{ ok: true }>("/drivers/position", { lat, lng }),
+  /**
+   * Where he is now. Sent every half minute while he is online (see
+   * driver/presence). `online: false` means the server no longer has him
+   * online, and the sender should stop.
+   */
+  pushPosition: (lat: number, lng: number) =>
+    api.post<{ ok: true; online?: boolean }>("/drivers/position", { lat, lng }),
 
   today: () => api.get<TodaySummary>("/drivers/me/today"),
 
@@ -93,8 +112,16 @@ export type TripOffer = {
   tripId: string;
   priceXaf: number;
   pickupLabel: string;
+  /** Where at the pickup she is, if she said — "blue gate behind the church". */
+  pickupNote: string | null;
   dropLabel: string;
+  /** Stops on the way. A longer job than its two ends suggest. */
+  stopCount?: number;
+  /** Part of priceXaf that Fako pays him: the rider's discount. */
+  fromFakoXaf?: number;
   pickupDistanceM: number;
+  /** Minutes to her by road, when the server could route it. */
+  pickupMinutes: number | null;
   paymentMethod: PaymentMethod;
   needsHelmet: boolean;
   expiresInSeconds: number;
@@ -103,16 +130,30 @@ export type TripOffer = {
 export type TripDetail = {
   id: string;
   status: TripStatus;
+  /** What the rider pays. His fare is this plus discountXaf. */
   priceXaf: number;
+  /** Taken off for the rider and paid to him by Fako. */
+  discountXaf?: number;
   paymentMethod: PaymentMethod;
   pickupLabel: string;
   dropLabel: string;
   from: { code: string; name: string };
   to: { code: string; name: string };
+  /** Where she is waiting and where she is going — what his map draws. */
+  pickup: { lat: number; lng: number };
+  drop: { lat: number; lng: number };
+  /** Where at the pickup she is, if she said. */
+  pickupNote: string | null;
+  /** Stops on the way, in order. */
+  stops?: { lat: number; lng: number; label: string; zone: string }[];
   /** Never present for a driver. He types what the rider reads out. */
   pin?: undefined;
-  /** Who he is picking up — first name only, and only while the ride is live. */
-  rider?: { firstName: string | null; hasPhoto: boolean };
+  /**
+   * Who he is picking up — first name only, and only while the ride is live.
+   * Her number for the same window, so "Call her" calls her.
+   */
+  rider?: { firstName: string | null; hasPhoto: boolean; phone: string };
+  fare: Fare;
   needsHelmet: boolean;
   womanDriverOnly: boolean;
   requestedAt: string;
@@ -123,6 +164,9 @@ export type TripDetail = {
 
 export const trips = {
   get: (id: string) => api.get<TripDetail>(`/trips/${id}`),
+
+  /** The road right now: to her pickup, then to where she is going. */
+  route: (id: string) => api.get<TripRoute>(`/trips/${id}/route`),
 
   list: (limit = 20) => api.get<{ trips: unknown[]; nextBefore: string | null }>(`/trips?limit=${limit}`),
 
@@ -147,6 +191,9 @@ export const trips = {
 
   cancel: (id: string, reason?: string) =>
     api.post<{ status: string; requeued?: boolean }>(`/trips/${id}/cancel`, { reason }),
+
+  /** Her phone payment failed and she paid him at the kerb. */
+  paidCash: (id: string) => api.post<{ fare: Fare }>(`/trips/${id}/paid-cash`),
 
   sos: (id: string, body: { lat?: number; lng?: number; note?: string }) =>
     api.post<{ alertId: string; status: string; next: string; contactsTold: number }>(`/trips/${id}/sos`, body),
@@ -200,6 +247,15 @@ export type WeekEarnings = {
   tripCount: number;
   daysWorked: number;
   feesPaidCount: number;
+  /** The same fares under a commission app's 20%, against the day fees paid here. */
+  commission: { ratePercent: number; commissionXaf: number; feesXaf: number; savedXaf: number };
+  /** This week's ride bonuses. Null when Fako is not running any. */
+  bonus: {
+    rides: number;
+    tiers: { rides: number; xaf: number; earned: boolean }[];
+    next: { rides: number; xaf: number; ridesToGo: number } | null;
+    earnedXaf: number;
+  } | null;
 };
 
 export type Balance = {
@@ -209,6 +265,15 @@ export type Balance = {
   note: string;
   unpaidFees: { date: string; amountXaf: number; lastFailure: string | null }[];
   unpaidFeesXaf: number;
+  /** The part of that old enough to stop him going online. Zero: he may. */
+  overdueFeesXaf: number;
+};
+
+/** What pressing "Pay now" did. PENDING: the prompt is on his phone. */
+export type FeePayment = {
+  status: "PENDING" | "SUCCESSFUL" | "FAILED" | "EXPIRED" | "CREATED" | "NOTHING_DUE";
+  amountXaf?: number;
+  remainingXaf: number;
 };
 
 export const money = {
@@ -218,6 +283,9 @@ export const money = {
 
   /** Only ever mobile fares. Cash was handed to him and was never ours. */
   balance: () => api.get<Balance>("/drivers/me/balance"),
+
+  /** Put the MoMo prompt for his oldest unpaid day on his phone, now. */
+  payFees: () => api.post<FeePayment>("/drivers/me/fees/pay"),
 
   cashOut: (amountXaf?: number) =>
     api.post<{ id: string; amountXaf: number; status: string; next: string; failureReason: string | null }>(
@@ -243,7 +311,7 @@ export const money = {
 
 export const geo = {
   zones: () =>
-    api.get<{ zones: { code: string; name: string; town: string; elevationM: number }[] }>("/geo/zones", {
+    api.get<{ zones: { code: string; name: string; town: string; elevationM: number; moto?: boolean }[] }>("/geo/zones", {
       anonymous: true,
     }),
 

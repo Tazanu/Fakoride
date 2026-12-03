@@ -50,6 +50,8 @@ export const RULES = {
   codeGuesses: { name: "otp-verify", windowSeconds: 3600, max: 150, by: "address" },
   bookings: { name: "book", windowSeconds: 3600, max: 30, by: "identity" },
   complaints: { name: "complaint", windowSeconds: 3600, max: 10, by: "identity" },
+  /** A conversation, not a form: more than a complaint, far fewer than a flood. */
+  supportMessages: { name: "support", windowSeconds: 3600, max: 60, by: "identity" },
   shareLinks: { name: "share", windowSeconds: 3600, max: 30, by: "identity" },
   uploads: { name: "upload", windowSeconds: 3600, max: 60, by: "identity" },
 } satisfies Record<string, Rule>;

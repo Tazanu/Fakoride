@@ -84,6 +84,62 @@ export async function findMe(): Promise<Fix | null> {
  * returns null and the map opens on the town instead, which is a fair answer
  * to a question nobody agreed to.
  */
+/**
+ * Where I am, kept up to date while `active`.
+ *
+ * `useWhereIAm` answers once, which is right for a home screen and wrong for a
+ * ride: her dot sat at the pickup for the whole trip while the taxi carried her
+ * across town. This starts from the same quick answer, then follows the phone
+ * as it moves — every few seconds or every few metres, whichever comes later —
+ * and stops following the moment `active` goes false or the screen closes.
+ *
+ * Same rule on permission: never asks. Without it, it stays the one answer.
+ */
+export function useLivePosition(active: boolean): Fix | null {
+  const [fix, setFix] = useState<Fix | null>(null);
+
+  useEffect(() => {
+    if (!active) return;
+    let alive = true;
+    let sub: Location.LocationSubscription | null = null;
+
+    void findMe()
+      .then((first) => {
+        if (alive && first) setFix(first);
+      })
+      .catch(() => undefined);
+
+    void (async () => {
+      try {
+        const { granted } = await Location.getForegroundPermissionsAsync();
+        if (!granted || !alive) return;
+        const watching = await Location.watchPositionAsync(
+          { accuracy: Location.Accuracy.High, timeInterval: LIVE_EVERY_MS, distanceInterval: LIVE_EVERY_M },
+          (p) => {
+            if (alive) setFix(toFix(p));
+          },
+        );
+        if (alive) sub = watching;
+        else watching.remove();
+      } catch {
+        // Location switched off mid-ride. The last answer stands.
+      }
+    })();
+
+    return () => {
+      alive = false;
+      sub?.remove();
+    };
+  }, [active]);
+
+  return fix;
+}
+
+/** How often a live position may change, at most. */
+const LIVE_EVERY_MS = 4000;
+/** And how far the phone must move before it does — GPS wobbles a few metres standing still. */
+const LIVE_EVERY_M = 8;
+
 export function useWhereIAm(): Fix | null {
   const [fix, setFix] = useState<Fix | null>(null);
 

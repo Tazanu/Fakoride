@@ -104,6 +104,24 @@ describe("the fake provider", () => {
     expect((await provider.status(ref.transId)).status).toBe("PENDING");
   });
 
+  it("still settles a payment after the API restarts", async () => {
+    // A second instance stands in for the process after a restart: it never
+    // saw the reference, and must answer from the reference itself.
+    const ok = await new FakePaymentProvider().collect(req("+237670000001"));
+    const fail = await new FakePaymentProvider().collect(req("+237670000100"));
+    const stuck = await new FakePaymentProvider().collect(req("+237670000011"));
+    const after = new FakePaymentProvider();
+    expect((await after.status(ok.transId)).status).toBe("SUCCESSFUL");
+    expect((await after.status(fail.transId)).status).toBe("FAILED");
+    expect((await after.status(stuck.transId)).status).toBe("PENDING");
+  });
+
+  it("closes a reference from before the restart fix instead of asking about it for ever", async () => {
+    const result = await new FakePaymentProvider().status("fake_collect_0123456789ab");
+    expect(result.status).toBe("FAILED");
+    expect(result.reason).toBeTruthy();
+  });
+
   it("gives every attempt its own reference", async () => {
     const provider = new FakePaymentProvider();
     const a = await provider.collect(req("+237670000001"));

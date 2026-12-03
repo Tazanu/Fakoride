@@ -56,6 +56,9 @@ enum TripStatus {
   CANCELLED_BY_RIDER
   CANCELLED_BY_DRIVER
   NO_DRIVER_FOUND
+  /// Ended from outside the ride: an operator at the console, or the watchdog
+  /// closing a ride whose driver accepted and then never moved. No fare.
+  CANCELLED_BY_OPS
 }
 
 enum PaymentMethod {
@@ -81,6 +84,13 @@ enum LedgerType {
   /// Money sent out to the driver's own MoMo. Reduces what we still owe him.
   PAYOUT
   ADJUSTMENT
+  /// Fako paying the driver the part of a fare it took off for the rider — a
+  /// first-ride discount or an invite credit. Earnings, held like a mobile
+  /// fare, and never counted as a trip: the fare entry already counted it.
+  DISCOUNT_TOPUP
+  /// A weekly bonus for reaching a number of rides (see DriverBonus).
+  /// Earnings, held for payout, never counted as a trip.
+  BONUS
 }
 
 /// What a movement of real money is for.
@@ -143,29 +153,42 @@ enum NoticeSeverity {
 }
 
 model User {
-  id        String   @id @default(cuid())
+  id          String    @id @default(cuid())
   /// E.164, e.g. +237670000000. The only identity that works in this market.
-  phone     String   @unique
-  name      String?
-  role      UserRole @default(RIDER)
-  language  String   @default("en")
+  phone       String    @unique
+  name        String?
+  role        UserRole  @default(RIDER)
+  language    String    @default("en")
   /// A key into the document store, or null. Not a URL: the bytes are served
   /// by us, to people entitled to see them, and never linked publicly.
-  photoKey  String?
-  photoAt   DateTime?
+  photoKey    String?
+  photoAt     DateTime?
   /// The Expo push token of the phone this account last signed in on, or null.
   /// Unique: a token is a phone, and a phone passed to somebody else must not
   /// go on receiving the first owner's rides. Registering it moves it.
   pushToken   String?   @unique
   pushTokenAt DateTime?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  /// Set when the person deleted their account. Name, number and photo are
+  /// gone by then; the row stays only because trips and money point at it.
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
-  driver     Driver?
-  ridesTaken Trip[]      @relation("RiderTrips")
-  sosAlerts  SosAlert[]
-  complaints Complaint[]
+  driver          Driver?
+  ridesTaken      Trip[]           @relation("RiderTrips")
+  sosAlerts       SosAlert[]
+  complaints      Complaint[]
   trustedContacts TrustedContact[]
+
+  /// Six letters a rider gives a friend. Made the first time she asks for it.
+  inviteCode    String?        @unique
+  /// Who invited this rider, once, before her first ride.
+  invitedById   String?
+  invitedBy     User?          @relation("Invites", fields: [invitedById], references: [id])
+  invitees      User[]         @relation("Invites")
+  invitedAt     DateTime?
+  rideCredits   RideCredit[]
+  supportThread SupportThread?
 
   @@index([role])
 }
@@ -206,6 +229,7 @@ model Driver {
   reviews    DriverReview[]
   documents  DriverDocument[]
   payments   Payment[]
+  bonuses    DriverBonus[]
 
   @@index([status, online])
   @@index([plate])
@@ -297,14 +321,28 @@ model Trip {
   pickupLat   Float
   pickupLng   Float
   pickupLabel String
+  /// What the rider typed to be found — "blue gate behind the church". The
+  /// label names the landmark; this says where at it she is standing.
+  pickupNote  String?
   dropLat     Float?
   dropLng     Float?
   dropLabel   String
+  /// Up to two stops on the way, in order: [{ lat, lng, label, zone }]. Null
+  /// for a ride straight there. The price already includes them.
+  stops       Json?
 
   /// Quoted before the rider committed, and never recalculated afterwards.
-  priceXaf      Int
-  paymentMethod PaymentMethod @default(CASH)
-  vehicleType   VehicleType   @default(CAR)
+  /// What the rider pays — after any discount below.
+  priceXaf       Int
+  /// What Fako took off for the rider and pays the driver itself, so his
+  /// fare is priceXaf + discountXaf. Zero for almost every ride.
+  discountXaf    Int           @default(0)
+  /// FIRST_RIDE or INVITE_CREDIT, when discountXaf is not zero.
+  discountReason String?
+  /// The invite credit this ride spends, marked used when the ride completes.
+  creditId       String?
+  paymentMethod  PaymentMethod @default(CASH)
+  vehicleType    VehicleType   @default(CAR)
 
   /// Booking preferences. Both narrow who may be offered the trip; neither
   /// changes the price, because the price is the zone pair and nothing else.
@@ -316,7 +354,7 @@ model Trip {
   /// Four digits the rider reads out at the meeting point. Verifying it is what
   /// starts the trip — it is both the safety check and the anti-fraud check.
   pin         String
-  pinVerified Boolean @default(false)
+  pinVerified Boolean   @default(false)
   /// The rider's stars for this ride, once. Null until she rates it, and it
   /// cannot be rated twice: the old endpoint counted every call as a new rating.
   riderStars  Int?
@@ -624,4 +662,68 @@ model TrustedContact {
 
   @@unique([userId, phone])
   @@index([userId])
+}
+
+/// Money off a future ride, earned by inviting a friend who then rode.
+model RideCredit {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id])
+  amountXaf  Int
+  /// The friend whose first ride earned it. Unique: one friend, one reward.
+  inviteeId  String?   @unique
+  /// The ride it was spent on. Unique: a credit is spent once.
+  usedTripId String?   @unique
+  usedAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, usedAt])
+}
+
+/// One conversation per person with the support desk. Created by her first
+/// message; ops never starts one.
+model SupportThread {
+  userId        String           @id
+  user          User             @relation(fields: [userId], references: [id])
+  /// True from her message until somebody at the desk answers it.
+  waitingOnUs   Boolean          @default(true)
+  lastMessageAt DateTime         @default(now())
+  /// When she last opened the chat. Our messages after it are unread.
+  userReadAt    DateTime?
+  messages      SupportMessage[]
+
+  @@index([waitingOnUs, lastMessageAt])
+}
+
+model SupportMessage {
+  id        String        @id @default(cuid())
+  threadId  String
+  thread    SupportThread @relation(fields: [threadId], references: [userId])
+  /// Written by the desk rather than by her.
+  fromUs    Boolean
+  /// The operator who wrote it, when fromUs.
+  authorId  String?
+  body      String
+  /// The ride she was asking about, if she wrote from one.
+  tripId    String?
+  createdAt DateTime      @default(now())
+
+  @@index([threadId, createdAt])
+}
+
+/// A weekly bonus a driver earned: one row per tier reached per week, so a
+/// tier is never paid twice however the rides are counted.
+model DriverBonus {
+  id            String   @id @default(cuid())
+  driverId      String
+  driver        Driver   @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  /// The Monday of the service week, as a Cameroon calendar date.
+  weekStart     DateTime @db.Date
+  /// The tier: how many rides earned it.
+  rides         Int
+  amountXaf     Int
+  ledgerEntryId String   @unique
+  createdAt     DateTime @default(now())
+
+  @@unique([driverId, weekStart, rides])
 }

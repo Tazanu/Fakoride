@@ -7,6 +7,7 @@
  */
 
 import { api } from "./client";
+import type { Fare } from "./session";
 
 // --- shared shapes ----------------------------------------------------------
 
@@ -21,7 +22,9 @@ export type TripStatus =
   | "COMPLETED"
   | "CANCELLED_BY_RIDER"
   | "CANCELLED_BY_DRIVER"
-  | "NO_DRIVER_FOUND";
+  | "NO_DRIVER_FOUND"
+  /** Ended by Fako Ride itself — an operator, or the watchdog. Nothing charged. */
+  | "CANCELLED_BY_OPS";
 
 // Who is signed in lives in one place now that one app serves both sides.
 // Re-exported so a screen can keep importing it from the module it already uses.
@@ -74,7 +77,16 @@ export const complaints = {
 
 // --- where we are -----------------------------------------------------------
 
-export type Zone = { code: string; name: string; town: string; elevationM: number };
+export type Zone = {
+  code: string;
+  name: string;
+  town: string;
+  elevationM: number;
+  /** Whether moto (bendskin) rides are offered here. */
+  moto?: boolean;
+};
+
+export type VehicleType = "CAR" | "MOTO";
 
 export type Landmark = {
   name: string;
@@ -85,6 +97,8 @@ export type Landmark = {
 };
 
 export type Resolved = {
+  /** False for a point the nearest zone is still too far from — outside Fako. */
+  inArea: boolean;
   zone: { code: string; name: string };
   /** "Checkpoint" or "Mile 17 Motor Park, Mile 17" — already de-duplicated. */
   label: string;
@@ -97,6 +111,18 @@ export const geo = {
   /** Turns a GPS fix into the words a person would say. */
   resolve: (lat: number, lng: number) =>
     api.get<Resolved>(`/geo/resolve?lat=${lat}&lng=${lng}`, { anonymous: true }),
+
+  /** The road between two points, for the confirm screen's preview. */
+  route: (
+    from: { lat: number; lng: number },
+    to: { lat: number; lng: number },
+    via: { lat: number; lng: number }[] = [],
+  ) =>
+    api.get<RouteInfo>(
+      `/geo/route?fromLat=${from.lat}&fromLng=${from.lng}&toLat=${to.lat}&toLng=${to.lng}` +
+        (via.length ? `&via=${via.map((p) => `${p.lat},${p.lng}`).join(";")}` : ""),
+      { anonymous: true },
+    ),
 
   /**
    * Find a place by what people call it.
@@ -136,7 +162,47 @@ export type Quote = {
   mobilePriceXaf: number;
   hillFare: boolean;
   source: "FIELD" | "FORMULA";
+  /** The middle of the drop-off zone: where a list-chosen drop-off is taken. */
+  toCentroid: { lat: number; lng: number };
+  /**
+   * Her own money off, on a ride paid by MoMo or Orange Money only: her first
+   * ride, or a credit from a friend she invited. Null when there is none.
+   */
+  discount: { xaf: number; reason: "FIRST_RIDE" | "INVITE_CREDIT" } | null;
 };
+
+/** Her invite code and how it has gone. `enabled` false: show nothing. */
+export type InviteState = {
+  enabled: boolean;
+  code: string | null;
+  rewardXaf: number;
+  firstRideXaf: number;
+  invitedCount: number;
+  rewardedCount: number;
+  creditXaf: number;
+  canRedeem: boolean;
+  wasInvited: boolean;
+};
+
+export const invites = {
+  mine: () => api.get<InviteState>("/me/invite"),
+  redeem: (code: string) =>
+    api.post<{ ok: true; inviterName: string | null; firstRideXaf: number }>("/me/invite/redeem", { code }),
+};
+
+/**
+ * A road route from the API. `line` is [lng, lat] pairs for the map. `source`
+ * is "estimate" when routing could only draw a straight line and guess.
+ */
+export type RouteInfo = {
+  km: number;
+  minutes: number;
+  line: [number, number][];
+  source: "osrm" | "estimate";
+};
+
+/** A trip's route right now: the taxi coming, the ride itself, or a preview. */
+export type TripRoute = RouteInfo & { leg: "to_pickup" | "to_drop" | "journey" };
 
 /** One row of the price list from where she is standing. */
 export type FareFrom = {
@@ -150,9 +216,18 @@ export type FareFrom = {
 };
 
 export const fares = {
-  quote: (params: { fromLat: number; fromLng: number; toZone: string }) =>
+  quote: (params: {
+    fromLat: number;
+    fromLng: number;
+    toZone: string;
+    vehicleType?: VehicleType;
+    /** Stops on the way, priced into the fare. */
+    stops?: { lat: number; lng: number }[];
+  }) =>
     api.get<Quote>(
-      `/fares/quote?fromLat=${params.fromLat}&fromLng=${params.fromLng}&toZone=${encodeURIComponent(params.toZone)}`,
+      `/fares/quote?fromLat=${params.fromLat}&fromLng=${params.fromLng}&toZone=${encodeURIComponent(params.toZone)}` +
+        (params.vehicleType ? `&vehicleType=${params.vehicleType}` : "") +
+        (params.stops?.length ? `&stops=${params.stops.map((s) => `${s.lat},${s.lng}`).join(";")}` : ""),
     ),
 
   /**
@@ -184,7 +259,8 @@ export const demand = {
 
 export type TripDriver = {
   name: string | null;
-  phone: string;
+  /** Null once he has deleted his account: there is then nobody to ring. */
+  phone: string | null;
   plate: string;
   rating: number;
   /** Zero means nobody has rated him yet: the 5.0 he starts on is not a rating. */
@@ -206,6 +282,8 @@ export type TripDetail = {
   /** Where those places are, for the map. Labels are for people. */
   pickup: { lat: number; lng: number };
   drop: { lat: number; lng: number };
+  /** Stops on the way, in order. Empty for a ride straight there. */
+  stops?: { lat: number; lng: number; label: string; zone: string }[];
   /**
    * Four digits, and only the rider ever sees them.
    *
@@ -217,6 +295,8 @@ export type TripDetail = {
   driver: TripDriver | null;
   /** Her stars for this ride, or null until she rates it. */
   riderStars?: number | null;
+  /** Whether the money actually moved. "You paid" is only said when it did. */
+  fare: Fare;
   needsHelmet: boolean;
   womanDriverOnly: boolean;
   requestedAt: string;
@@ -239,8 +319,18 @@ export type BookRequest = {
   pickupLat: number;
   pickupLng: number;
   pickupLabel?: string;
+  /** Where exactly she is waiting, in her words. */
+  pickupNote?: string;
   toZone: string;
+  /** Set when she chose the drop-off on the map rather than from the list. */
+  dropLat?: number;
+  dropLng?: number;
+  dropLabel?: string;
   paymentMethod: PaymentMethod;
+  /** Taxi unless she chose a moto where motos run. */
+  vehicleType?: VehicleType;
+  /** Up to two stops on the way, in order. */
+  stops?: { lat: number; lng: number; label?: string }[];
   needsHelmet?: boolean;
   womanDriverOnly?: boolean;
 };
@@ -262,6 +352,9 @@ export const trips = {
 
   get: (id: string) => api.get<TripDetail>(`/trips/${id}`),
 
+  /** The road right now: the taxi coming to her, then the ride itself. */
+  route: (id: string) => api.get<TripRoute>(`/trips/${id}/route`),
+
   /** Her own history, newest first. Drives "go there again". */
   mine: (limit = 10) =>
     api.get<{ trips: TripDetail[]; nextBefore: string | null }>(`/trips?limit=${limit}`),
@@ -280,6 +373,9 @@ export const trips = {
 
   cancel: (id: string, reason?: string) =>
     api.post<{ status: string }>(`/trips/${id}/cancel`, { reason }),
+
+  /** A phone payment that did not go through: put the prompt on her phone again. */
+  payAgain: (id: string) => api.post<{ fare: Fare }>(`/trips/${id}/pay-again`),
 
   rate: (id: string, stars: number, comment?: string) =>
     api.post<{ rated: true }>(`/trips/${id}/rate`, { stars, ...(comment ? { comment } : {}) }),

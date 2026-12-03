@@ -13,11 +13,31 @@ import { redis, driverOfferKey, offerKey, takeTick } from "../lib/redis";
 import { prisma } from "../lib/prisma";
 import { env } from "../env";
 import { logger } from "../lib/logger";
-import { clearDriverPosition, nearbyDriverIds } from "../lib/presence";
+import { clearDriverPosition, freshDriverIds, nearbyDriverIds } from "../lib/presence";
 import { emitToDriver, emitToRider } from "../realtime";
 import { francs, notify } from "../lib/push";
+import { roadMinutesTo } from "./routing";
 
-export type Candidate = { driverId: string; distanceM: number };
+export type Candidate = {
+  driverId: string;
+  /** As the crow flies. */
+  distanceM: number;
+  lat: number;
+  lng: number;
+  /** By road, when OSRM could say; null otherwise. */
+  pickupMinutes: number | null;
+};
+
+/**
+ * How many of the nearest drivers to compare by road.
+ *
+ * Straight-line nearest is wrong on the mountain: a bike 600 m away across the
+ * valley can be ten minutes round by road while one 900 m away on the same
+ * street is two. So the few nearest as the crow flies are re-ordered by road
+ * time. A handful is enough — the twentieth-nearest bike is not going to win —
+ * and keeps it to one quick OSRM call.
+ */
+const ROAD_RANK_POOL = 5;
 
 /**
  * How many drivers to pull out of Redis before asking Postgres about them.
@@ -76,18 +96,76 @@ export async function findCandidates(opts: {
     logger.info({ count: ghosts.length }, "pruned stale drivers from the geo set");
   }
 
+  const vouched = nearby.filter((c) => liveById.has(c.driverId)).map((c) => c.driverId);
+  // Two more reasons not to offer, neither of which makes him a ghost: he has
+  // gone quiet, or he already has a passenger.
+  //
+  // A driver who is merely looking at another offer is NOT passed over. That
+  // was tried: with one taxi near her, the second rider was told "no driver"
+  // on the spot, when he would have been free twelve seconds later. Until a
+  // booking can wait for a driver to finish deciding, two offers overlapping
+  // on one screen is the lesser harm — and he can still only accept one.
+  const [fresh, occupied] = await Promise.all([freshDriverIds(vouched), driversOnATrip(vouched)]);
+
   // The rider's preferences narrow the pool but never make somebody a ghost —
   // a driver with no spare helmet is still a perfectly good driver.
-  return nearby
-    .filter((c) => {
-      const driver = liveById.get(c.driverId);
-      if (!driver) return false;
-      if (opts.requireSpareHelmet && !driver.hasSpareHelmet) return false;
-      if (opts.requireWomanDriver && driver.gender !== "WOMAN") return false;
-      return true;
-    })
-    .slice(0, limit);
+  const eligible = nearby.filter((c) => {
+    const driver = liveById.get(c.driverId);
+    if (!driver) return false;
+    if (!fresh.has(c.driverId)) return false;
+    if (occupied.has(c.driverId)) return false;
+    if (opts.requireSpareHelmet && !driver.hasSpareHelmet) return false;
+    if (opts.requireWomanDriver && driver.gender !== "WOMAN") return false;
+    return true;
+  });
+
+  return (await byRoad(eligible, { lat: opts.lat, lng: opts.lng })).slice(0, limit);
 }
+
+/**
+ * The nearest few, re-ordered by how long each would take by road.
+ *
+ * Without OSRM every time is null and the straight-line order stands, exactly
+ * as before. A driver OSRM cannot route goes after those it can, never dropped.
+ */
+async function byRoad(
+  drivers: { driverId: string; distanceM: number; lat: number; lng: number }[],
+  pickup: { lat: number; lng: number },
+): Promise<Candidate[]> {
+  const head = drivers.slice(0, ROAD_RANK_POOL);
+  const minutes = await roadMinutesTo(head, pickup);
+  const ranked = head
+    .map((d, i) => ({ ...d, pickupMinutes: minutes[i] ?? null, order: i }))
+    .sort((a, b) => {
+      if (a.pickupMinutes === null && b.pickupMinutes === null) return a.order - b.order;
+      if (a.pickupMinutes === null) return 1;
+      if (b.pickupMinutes === null) return -1;
+      return a.pickupMinutes - b.pickupMinutes || a.order - b.order;
+    })
+    .map(({ order: _order, ...c }) => c);
+  const tail = drivers.slice(ROAD_RANK_POOL).map((d) => ({ ...d, pickupMinutes: null }));
+  return [...ranked, ...tail];
+}
+
+/** The statuses in which a driver has somebody to pick up or somebody in the car. */
+export const CARRYING_STATUSES = ["ACCEPTED", "ARRIVED", "IN_PROGRESS"] as const;
+
+/**
+ * Which of these drivers are already on a ride.
+ *
+ * Nothing used to ask. A driver halfway up to Buea Town with a passenger was
+ * still the nearest dot to the next rider at Molyko, was offered her ride, and
+ * could accept it — two people each promised the same taxi.
+ */
+export async function driversOnATrip(driverIds: string[]): Promise<Set<string>> {
+  if (driverIds.length === 0) return new Set();
+  const rows = await prisma.trip.findMany({
+    where: { driverId: { in: driverIds }, status: { in: [...CARRYING_STATUSES] } },
+    select: { driverId: true },
+  });
+  return new Set(rows.flatMap((r) => (r.driverId ? [r.driverId] : [])));
+}
+
 
 /**
  * Offer a trip to the next nearest driver who has not already seen it.
@@ -147,10 +225,22 @@ export async function offerToNextDriver(tripId: string): Promise<boolean> {
 
   const offer = {
     tripId,
-    priceXaf: trip.priceXaf,
+    // His fare: what she pays plus anything Fako took off for her and pays
+    // him itself. A first-ride discount must not make a ride look cheaper.
+    priceXaf: trip.priceXaf + trip.discountXaf,
+    fromFakoXaf: trip.discountXaf,
     pickupLabel: trip.pickupLabel,
+    // Where at the pickup she is, if she said. Read before he accepts: "behind
+    // the church" can decide whether the ride is worth his while.
+    pickupNote: trip.pickupNote,
+    // How many stops on the way. A ride with two stops is a longer job than
+    // its two ends suggest, and he should know before he takes it.
+    stopCount: Array.isArray(trip.stops) ? trip.stops.length : 0,
     dropLabel: trip.dropLabel,
     pickupDistanceM: Math.round(candidate.distanceM),
+    // By road, when OSRM could say. "4 min away" is what he decides on;
+    // "1.2 km" across the valley can be twice that.
+    pickupMinutes: candidate.pickupMinutes,
     paymentMethod: trip.paymentMethod,
     // He has already been filtered for it, but he still has to remember to
     // hand it over when he gets there.
@@ -175,7 +265,7 @@ export async function offerToNextDriver(tripId: string): Promise<boolean> {
     notify(
       offered.userId,
       "offer",
-      { price: francs(trip.priceXaf), pickup: trip.pickupLabel, drop: trip.dropLabel },
+      { price: francs(trip.priceXaf + trip.discountXaf), pickup: trip.pickupLabel, drop: trip.dropLabel },
       { tripId },
       env.OFFER_TTL_SECONDS,
     );

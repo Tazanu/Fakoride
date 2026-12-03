@@ -11,7 +11,7 @@
  * makes somebody a driver.
  */
 
-import { api } from "./client";
+import { api, setToken } from "./client";
 
 export type DriverStatus = "PENDING_REVIEW" | "ACTIVE" | "SUSPENDED" | "REJECTED";
 
@@ -23,6 +23,8 @@ export type Driver = {
   online: boolean;
   rating: number;
   tripCount: number;
+  /** What ops wrote when they suspended or turned him down. Null otherwise. */
+  statusReason?: string | null;
 };
 
 export type Me = {
@@ -65,7 +67,16 @@ export const auth = {
       { anonymous: true },
     ),
 
-  me: () => api.get<Me>("/auth/me"),
+  /**
+   * Who is signed in. When the server finds the token out of date about the
+   * account's role it sends a replacement along, which is kept here so that no
+   * screen has to know it happened.
+   */
+  me: () =>
+    api.get<Me & { token?: string }>("/auth/me").then(async ({ token, ...me }) => {
+      if (token) await setToken(token);
+      return me as Me;
+    }),
 
   /** End this session on the server, and forget this phone for push if it holds it. */
   signOut: (pushToken: string | null) =>
@@ -81,6 +92,60 @@ export const profile = {
     api.patch<{ id: string; name: string | null; language: string }>("/me", body),
 
   removePhoto: () => api.delete<{ removed: true }>("/me/photo"),
+
+  /**
+   * Delete this account, for good. Refused with `trip_in_progress`,
+   * `money_held` or `payment_in_flight` when something has to finish first.
+   * The server wants the word itself, so a stray request cannot do it.
+   */
+  deleteAccount: () => api.delete<{ deleted: true }>("/me", { body: { confirm: "DELETE" } }),
+};
+
+/** Where a finished ride's money stands. See fareState on the server. */
+export type FareState = "NOT_DUE" | "CASH" | "WAITING" | "PAID" | "FAILED" | "PAID_IN_CASH";
+export type Fare = { state: FareState; reason: string | null };
+
+export type CurrentRide = { id: string; status: string; pickupLabel: string; dropLabel: string };
+
+/** One line of "Your rides". */
+export type RideSummary = {
+  id: string;
+  status: string;
+  priceXaf: number;
+  paymentMethod: "CASH" | "MOMO" | "ORANGE_MONEY";
+  pickupLabel: string;
+  dropLabel: string;
+  requestedAt: string;
+  completedAt: string | null;
+  fare: Fare;
+};
+
+export const rides = {
+  /** The ride this account is in the middle of — so closing the app does not lose it. */
+  current: (side: "rider" | "driver") => api.get<{ trip: CurrentRide | null }>(`/trips/current?side=${side}`),
+  /** Newest first. `before` is the cursor the last page handed back. */
+  list: (before?: string) =>
+    api.get<{ trips: RideSummary[]; nextBefore: string | null }>(
+      `/trips?limit=20${before ? `&before=${encodeURIComponent(before)}` : ""}`,
+    ),
+};
+
+export type SupportContacts = { phone: string | null; whatsapp: string | null; email: string };
+
+/** How to reach a person. Public, and set on the server so it can change without an update. */
+export const support = {
+  get: () => api.get<SupportContacts>("/support", { anonymous: true }),
+};
+
+/** One line of the conversation with the desk. */
+export type ChatLine = { id: string; fromUs: boolean; body: string; tripId: string | null; createdAt: string };
+
+/** Talking to the desk from inside the app. Riders and drivers alike. */
+export const supportChat = {
+  /** The conversation, oldest first. Fetching it marks our answers read. */
+  messages: () => api.get<{ messages: ChatLine[]; waitingOnUs: boolean }>("/me/support"),
+  unread: () => api.get<{ unread: number }>("/me/support/unread"),
+  send: (body: string, tripId?: string) => api.post<ChatLine>("/me/support", tripId ? { body, tripId } : { body }),
 };
 
 export type TrustedContact = { id: string; name: string; phone: string };

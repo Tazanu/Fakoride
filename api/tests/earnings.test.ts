@@ -114,6 +114,18 @@ describe("fares landing on the right day", () => {
     expect(wednesday.feeXaf).toBe(500);
   });
 
+  it("counts a discount Fako paid him as earnings, but not as another trip", () => {
+    const days = foldEarningsDays({
+      from: WEEK_FROM,
+      to: WEEK_TO,
+      ledger: [fare("2026-09-16", 9, 135, "FARE_MOBILE"), fare("2026-09-16", 9, 150, "DISCOUNT_TOPUP")],
+      fees: [],
+    });
+    const wednesday = days.find((d) => d.date === "2026-09-16")!;
+    expect(wednesday.tripCount).toBe(1);
+    expect(wednesday.earnedXaf).toBe(285);
+  });
+
   it("drops anything outside the week rather than folding it into an edge day", () => {
     const days = foldEarningsDays({
       from: WEEK_FROM,

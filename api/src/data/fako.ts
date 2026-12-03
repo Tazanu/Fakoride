@@ -188,6 +188,86 @@ export const ZONES: ZoneSeed[] = [
     elevationM: 120,
     landmarks: [{ name: "Mutengene Junction", aliases: ["Mutengene Park"], lat: 4.0925, lng: 9.3153 }],
   },
+
+  // --- Limbe and Tiko -------------------------------------------------------
+  // Placed from named points in OpenStreetMap (November 2026), with heights
+  // read off the SRTM 30 m survey rather than guessed — so these six are a
+  // step better than the desk estimates above, and still not a GPS fix taken
+  // standing at the park. Limbe and Tiko still run bikes: these codes are the
+  // ones MOTO_ZONES is for.
+  {
+    code: "LIMBE_DOWN_BEACH",
+    name: "Down Beach",
+    town: "Limbe",
+    lat: 4.0105,
+    lng: 9.212,
+    elevationM: 10,
+    landmarks: [
+      { name: "Limbe Old Market", aliases: ["Down Beach", "Fish Market"], lat: 4.0105, lng: 9.2147 },
+      { name: "Limbe Botanic Garden", aliases: ["Botanic Garden"], lat: 4.0127, lng: 9.2003 },
+    ],
+  },
+  {
+    code: "LIMBE_MILE2",
+    name: "Mile 2",
+    town: "Limbe",
+    lat: 4.03,
+    lng: 9.21,
+    elevationM: 55,
+    landmarks: [
+      { name: "Mile 2 Taxi Stand", aliases: ["Mile 2", "Buea taxi stand"], lat: 4.0336, lng: 9.2105 },
+      { name: "Limbe Regional Hospital", aliases: ["Regional Hospital"], lat: 4.0228, lng: 9.2085 },
+    ],
+  },
+  {
+    code: "LIMBE_MILE4",
+    name: "Mile 4 Bonadikombo",
+    town: "Limbe",
+    lat: 4.058,
+    lng: 9.23,
+    elevationM: 230,
+    landmarks: [
+      { name: "Mile 4 Motor Park", aliases: ["Mile 4 Park", "Gare routière"], lat: 4.0591, lng: 9.2329 },
+      { name: "Bonadikombo", aliases: ["Mile 4"], lat: 4.0566, lng: 9.2242 },
+    ],
+  },
+  {
+    code: "LIMBE_BOTA",
+    name: "Bota",
+    town: "Limbe",
+    lat: 4.013,
+    lng: 9.176,
+    elevationM: 35,
+    landmarks: [
+      { name: "Isokolo Market", aliases: ["Isoloko", "Bota Market"], lat: 4.0191, lng: 9.1741 },
+      { name: "Bota Land", aliases: ["Bota"], lat: 4.0107, lng: 9.1763 },
+    ],
+  },
+  {
+    code: "LIMBE_MIDDLE_FARMS",
+    name: "Middle Farms",
+    town: "Limbe",
+    lat: 4.023,
+    lng: 9.196,
+    elevationM: 35,
+    landmarks: [
+      { name: "CDC Hospital Limbe", aliases: ["CDC Hospital"], lat: 4.0251, lng: 9.1957 },
+      { name: "AIMS Cameroon", aliases: ["AIMS"], lat: 4.0201, lng: 9.1963 },
+      { name: "Limbe Wildlife Centre", aliases: ["Wildlife Centre", "Zoo"], lat: 4.0169, lng: 9.1975 },
+    ],
+  },
+  {
+    code: "TIKO_TOWN",
+    name: "Tiko Town",
+    town: "Tiko",
+    lat: 4.078,
+    lng: 9.362,
+    elevationM: 30,
+    landmarks: [
+      { name: "Tiko Town", aliases: ["Tiko"], lat: 4.0756, lng: 9.365 },
+      { name: "CDC Hospital Tiko", aliases: ["Tiko Hospital"], lat: 4.0825, lng: 9.3546 },
+    ],
+  },
 ];
 
 /**

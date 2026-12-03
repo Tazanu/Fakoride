@@ -55,6 +55,9 @@ export function foldEarningsDays(opts: {
     if (entry.type === "FARE_CASH" || entry.type === "FARE_MOBILE") {
       day.earnedXaf += entry.amountXaf;
       day.tripCount += 1;
+    } else if (entry.type === "DISCOUNT_TOPUP" || entry.type === "BONUS") {
+      // Part of a fare already counted, or a bonus: earnings, not another trip.
+      day.earnedXaf += entry.amountXaf;
     }
   }
 
@@ -71,4 +74,36 @@ export function foldEarningsDays(opts: {
   }
 
   return [...days.values()];
+}
+
+/** What the big apps take from every fare. The comparison drivers make in their heads. */
+export const COMPARED_COMMISSION_PERCENT = 20;
+
+export type CommissionComparison = {
+  ratePercent: number;
+  /** What a commission app would have taken from this week's fares. */
+  commissionXaf: number;
+  /** What he paid here instead: day fees. */
+  feesXaf: number;
+  /**
+   * How much more he kept here. Can be negative: in a slow week of two short
+   * rides a commission costs less than a day fee, and the screen says so
+   * rather than pretend otherwise.
+   */
+  savedXaf: number;
+};
+
+/**
+ * Day fees against a percentage cut, for the same fares.
+ *
+ * The whole case for Fako Ride to a driver is this number, so it is shown,
+ * and shown straight — including in the weeks it does not flatter us.
+ */
+export function compareWithCommission(
+  earnedXaf: number,
+  feesXaf: number,
+  ratePercent = COMPARED_COMMISSION_PERCENT,
+): CommissionComparison {
+  const commissionXaf = Math.round((earnedXaf * ratePercent) / 100);
+  return { ratePercent, commissionXaf, feesXaf, savedXaf: commissionXaf - feesXaf };
 }

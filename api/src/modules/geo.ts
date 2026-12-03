@@ -9,8 +9,10 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
+import { env } from "../env";
 import { ApiError, asyncHandler } from "../lib/http";
 import { haversineKm } from "./fare-math";
+import { roadRoute } from "./routing";
 
 export type ResolvedZone = { id: string; code: string; name: string; centroidLat: number; centroidLng: number; elevationM: number };
 
@@ -99,6 +101,9 @@ export function geoRouter(): Router {
           town: z.town,
           elevationM: z.elevationM,
           centroid: { lat: z.centroidLat, lng: z.centroidLng },
+          // Whether motos run here (MOTO_ZONES). The app offers the moto
+          // class only when both ends of a ride say yes.
+          moto: env.MOTO_ZONES.includes(z.code),
           landmarks: z.landmarks.map((l) => ({
             name: l.name,
             aliases: l.aliases,
@@ -117,13 +122,58 @@ export function geoRouter(): Router {
     asyncHandler(async (req, res) => {
       const { lat, lng } = pointQuery.parse(req.query);
       const [zone, near] = await Promise.all([resolveZoneForPoint(lat, lng), nearestLandmark(lat, lng)]);
+      // A point always resolves to *some* zone — the nearest one. A pin
+      // dropped in Douala must not come back as "Mile 16" without a word, so
+      // say whether it is inside the area Fako Ride actually serves.
+      const zoneKm = haversineKm({ lat, lng }, { lat: zone.centroidLat, lng: zone.centroidLng });
       res.json({
+        inArea: zoneKm <= env.SERVICE_AREA_KM,
         zone: { code: zone.code, name: zone.name },
         label: placeLabel(near?.landmark.name, zone.name),
         nearestLandmark: near
           ? { name: near.landmark.name, distanceKm: near.distanceKm, lat: near.landmark.lat, lng: near.landmark.lng }
           : null,
       });
+    }),
+  );
+
+  /**
+   * The road between two points, for the confirm screen's preview.
+   *
+   * Only inside the area Fako Ride serves: this asks the routing server for
+   * work, and it is not a free router for anywhere in Cameroon.
+   */
+  router.get(
+    "/route",
+    asyncHandler(async (req, res) => {
+      const q = z
+        .object({
+          fromLat: z.coerce.number(),
+          fromLng: z.coerce.number(),
+          toLat: z.coerce.number(),
+          toLng: z.coerce.number(),
+          /** Stops on the way, "lat,lng;lat,lng" — at most two. */
+          via: z.string().optional(),
+        })
+        .parse(req.query);
+      const from = { lat: q.fromLat, lng: q.fromLng };
+      const to = { lat: q.toLat, lng: q.toLng };
+      const via = (q.via ?? "")
+        .split(";")
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((pair) => {
+          const [lat, lng] = pair.split(",").map(Number);
+          return { lat: lat ?? NaN, lng: lng ?? NaN };
+        })
+        .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+      for (const p of [from, ...via, to]) {
+        const zone = await resolveZoneForPoint(p.lat, p.lng);
+        if (haversineKm(p, { lat: zone.centroidLat, lng: zone.centroidLng }) > env.SERVICE_AREA_KM) {
+          throw new ApiError(422, "outside_service_area", "That place is outside the area Fako Ride serves.");
+        }
+      }
+      res.json(await roadRoute(from, to, via));
     }),
   );
 

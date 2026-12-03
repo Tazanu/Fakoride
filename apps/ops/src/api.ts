@@ -110,6 +110,20 @@ export const api = {
 
 export type DriverStatus = "PENDING_REVIEW" | "ACTIVE" | "SUSPENDED" | "REJECTED";
 
+/** A driver who is online now, as dispatch sees him. */
+export type OnlineDriver = {
+  id: string;
+  name: string | null;
+  phone: string;
+  plate: string;
+  /** The zone his last position falls in or nearest to; null if none is held. */
+  near: string | null;
+  kmFromZone: number | null;
+  /** Seconds since his phone last reported; null once it has gone quiet. */
+  heardSecondsAgo: number | null;
+  onARide: boolean;
+};
+
 export type QueueDriver = {
   id: string;
   name: string | null;
@@ -143,7 +157,9 @@ export type TripStatus =
   | "COMPLETED"
   | "CANCELLED_BY_RIDER"
   | "CANCELLED_BY_DRIVER"
-  | "NO_DRIVER_FOUND";
+  | "NO_DRIVER_FOUND"
+  /** Ended from this console, or by the server's watchdog. No fare. */
+  | "CANCELLED_BY_OPS";
 
 export type TripRow = {
   id: string;
@@ -157,6 +173,8 @@ export type TripRow = {
   driver: string | null;
   plate: string | null;
   requestedAt: string;
+  acceptedAt: string | null;
+  startedAt: string | null;
   /** Null once a driver has it, or once the trip is over. */
   waitingSeconds: number | null;
 };
@@ -178,6 +196,41 @@ export type SosAlert = {
   driverName: string | null;
   driverPhone: string | null;
   plate: string | null;
+};
+
+export type SupportThread = {
+  userId: string;
+  name: string | null;
+  phone: string;
+  /** Set when the person is a driver. */
+  plate: string | null;
+  waitingOnUs: boolean;
+  lastMessageAt: string;
+  last: { body: string; fromUs: boolean } | null;
+};
+
+export type SupportLine = {
+  id: string;
+  fromUs: boolean;
+  body: string;
+  tripId: string | null;
+  createdAt: string;
+  authorId?: string | null;
+};
+
+export type SupportConversation = {
+  person: { userId: string; name: string | null; phone: string; plate: string | null };
+  waitingOnUs: boolean;
+  messages: SupportLine[];
+  rides: {
+    id: string;
+    status: string;
+    route: string;
+    priceXaf: number;
+    paymentMethod: string;
+    plate: string | null;
+    requestedAt: string;
+  }[];
 };
 
 export type ComplaintStatus = "OPEN" | "ANSWERED" | "CLOSED";
@@ -271,6 +324,8 @@ export const ops = {
       ),
   },
 
+  onlineDrivers: () => api.get<{ drivers: OnlineDriver[] }>("/admin/drivers/online"),
+
   drivers: (status: DriverStatus) =>
     api.get<{ status: DriverStatus; waiting: number; drivers: QueueDriver[] }>(
       `/admin/drivers?status=${status}`,
@@ -292,6 +347,16 @@ export const ops = {
     `/api/admin/drivers/${driverId}/documents/${kind.toLowerCase()}`,
 
   trips: (status: TripStatus) => api.get<{ trips: TripRow[] }>(`/admin/trips?status=${status}`),
+
+  /**
+   * End a ride that will not end by itself.
+   *
+   * `complete` writes the fare exactly as if the driver had pressed Finish, and
+   * charges a mobile fare; the API only allows it once the ride has started.
+   * `cancel` writes and charges nothing. Both need a reason, kept on the ride.
+   */
+  endTrip: (id: string, how: "complete" | "cancel", reason: string) =>
+    api.post<{ status: string }>(`/admin/trips/${id}/${how}`, { reason }),
 
   /**
    * The banner both apps show at the top of the home screen.
@@ -318,6 +383,17 @@ export const ops = {
       status,
       ...(outcome ? { outcome } : {}),
     }),
+
+  /** Conversations with the desk, the ones waiting for an answer first. */
+  supportThreads: (show: "waiting" | "all") =>
+    api.get<{ waiting: number; threads: SupportThread[] }>(`/admin/support?show=${show}`),
+
+  supportThread: (userId: string) => api.get<SupportConversation>(`/admin/support/${encodeURIComponent(userId)}`),
+
+  supportReply: (userId: string, body: string) =>
+    api.post<SupportLine>(`/admin/support/${encodeURIComponent(userId)}`, { body }),
+
+  supportDone: (userId: string) => api.post<{ ok: true }>(`/admin/support/${encodeURIComponent(userId)}/done`, {}),
 
   complaints: (status: ComplaintStatus) =>
     api.get<{ status: ComplaintStatus; overdue: number; complaints: Complaint[] }>(
@@ -370,6 +446,17 @@ export const ops = {
     api.post<{ paymentId: string; status: PaymentStatus; amountXaf: number; failureReason: string | null }>(
       `/admin/access-fees/${chargeId}/collect`,
     ),
+
+  /** Let one day's access fee go. Settled at zero, with the reason on his ledger. */
+  waiveFee: (chargeId: string, reason: string) =>
+    api.post<{ id: string; waived: true }>(`/admin/access-fees/${chargeId}/waive`, { reason }),
+
+  /**
+   * Correct what we are holding for a driver. Positive adds, negative takes;
+   * the API refuses to take more than is there.
+   */
+  adjust: (driverId: string, amountXaf: number, reason: string) =>
+    api.post<{ id: string; payableXaf: number }>(`/admin/drivers/${driverId}/adjustments`, { amountXaf, reason }),
 
   suspend: (driverId: string, reason: string) =>
     api.post<{ id: string; status: DriverStatus }>(`/admin/drivers/${driverId}/suspend`, { reason }),

@@ -18,13 +18,15 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert } from "@/ui/alert";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import { CameraIcon, CaretLeftIcon, UserIcon } from "@/ui/icons";
 import { ApiError, fetchPhotoDataUri } from "@/api/client";
 import { profile } from "@/api/session";
+import { invites } from "@/api/rider";
 import { S } from "@/content/strings";
 import { useT, type Phrase } from "@/ui/i18n";
 import { TrustedContacts } from "@/ui/trusted-contacts";
@@ -32,7 +34,7 @@ import { uploadProfilePhoto } from "@/api/upload";
 import { useSession } from "@/session/SessionProvider";
 import { Press } from "@/ui/motion";
 import { useScrollPastKeyboard } from "@/ui/keyboard";
-import { palette, radius, space, touch, type } from "@/theme";
+import { palette, radius, space, touch, type, xaf } from "@/theme";
 
 const c = palette("light");
 
@@ -45,6 +47,14 @@ function errorFor(err: unknown): Phrase {
       return S.account.notAnImage;
     case "too_large":
       return S.account.tooLarge;
+    // The three things that stop an account being deleted. Each is something
+    // to finish first, so each says what.
+    case "trip_in_progress":
+      return S.account.deleteAfterRide;
+    case "money_held":
+      return S.account.deleteAfterCashOut;
+    case "payment_in_flight":
+      return S.account.deleteAfterPayment;
     default:
       return S.account.didNotWork;
   }
@@ -54,7 +64,7 @@ export default function Profile() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const scroll = useScrollPastKeyboard();
-  const { me, refresh, signOut, signOutEverywhere } = useSession();
+  const { me, refresh, signOut, signOutEverywhere, deleteAccount } = useSession();
   const t = useT();
 
   const [photo, setPhoto] = useState<string | null>(null);
@@ -62,6 +72,48 @@ export default function Profile() {
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<Phrase | null>(null);
+  // Its own line, beside the button at the foot of the page — the general
+  // error sits a screen and a half above, where he would never see it.
+  const [deleteError, setDeleteError] = useState<Phrase | null>(null);
+  // What an invite is worth, or null while invites are off (or unknown):
+  // then the row is not shown at all.
+  const [inviteXaf, setInviteXaf] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void invites
+      .mine()
+      .then((r) => alive && setInviteXaf(r.enabled ? r.rewardXaf : null))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  /**
+   * Delete the account.
+   *
+   * Asked twice in one dialog's worth of words: what goes, what is kept, and
+   * that it cannot be undone. When the server refuses it is because something
+   * has to finish first, and the message under the form says what.
+   */
+  function confirmDelete() {
+    Alert.alert(t(S.account.deleteAsk), t(S.account.deleteWhy), [
+      { text: t(S.account.cancel), style: "cancel" },
+      {
+        text: t(S.account.deleteDo),
+        style: "destructive",
+        onPress: () => {
+          setBusy(true);
+          setDeleteError(null);
+          // On success the session is gone and the app returns to the welcome
+          // screen by itself; there is nothing left here to update.
+          void deleteAccount()
+            .catch((err: unknown) => setDeleteError(errorFor(err)))
+            .finally(() => setBusy(false));
+        },
+      },
+    ]);
+  }
 
   const loadPhoto = useCallback(async () => {
     if (!me?.hasPhoto) {
@@ -323,6 +375,23 @@ export default function Profile() {
         <Text style={styles.rowLinkHint}>{t(S.account.reportsWhy)}</Text>
       </Pressable>
 
+      {inviteXaf !== null && !driver ? (
+        <Pressable onPress={() => router.push("/invite")} accessibilityRole="button" style={styles.rowLink}>
+          <Text style={styles.rowLinkText}>{t(S.invite.link)}</Text>
+          <Text style={styles.rowLinkHint}>{t(S.invite.linkWhy, { n: xaf(inviteXaf) })}</Text>
+        </Pressable>
+      ) : null}
+
+      <Pressable onPress={() => router.push("/rides")} accessibilityRole="button" style={styles.rowLink}>
+        <Text style={styles.rowLinkText}>{t(S.rides.link)}</Text>
+        <Text style={styles.rowLinkHint}>{t(S.rides.linkWhy)}</Text>
+      </Pressable>
+
+      <Pressable onPress={() => router.push("/help")} accessibilityRole="button" style={styles.rowLink}>
+        <Text style={styles.rowLinkText}>{t(S.help.link)}</Text>
+        <Text style={styles.rowLinkHint}>{t(S.help.why)}</Text>
+      </Pressable>
+
       {/*
         Reachable after you have signed in, not only on the welcome screen you
         saw once and will never see again.
@@ -371,6 +440,21 @@ export default function Profile() {
       >
         <Text style={styles.elsewhereLabel}>{t(S.account.signOutElsewhere)}</Text>
       </Pressable>
+
+      {/*
+        Last, and quiet, but here: the privacy page has always said an account
+        can be deleted, and until now there was no way to do it.
+      */}
+      <Pressable
+        onPress={confirmDelete}
+        disabled={busy}
+        accessibilityRole="button"
+        hitSlop={8}
+        style={styles.elsewhere}
+      >
+        <Text style={styles.deleteLabel}>{t(S.account.deleteAccount)}</Text>
+      </Pressable>
+      {deleteError ? <Text style={styles.error}>{t(deleteError)}</Text> : null}
     </ScrollView>
   );
 }
@@ -504,4 +588,5 @@ const styles = StyleSheet.create({
   signOutLabel: { ...type.bodyStrong, color: c.danger },
   elsewhere: { minHeight: touch.min, alignItems: "center", justifyContent: "center" },
   elsewhereLabel: { ...type.secondary, color: c.muted, textDecorationLine: "underline" },
+  deleteLabel: { ...type.secondary, color: c.danger, textDecorationLine: "underline" },
 });

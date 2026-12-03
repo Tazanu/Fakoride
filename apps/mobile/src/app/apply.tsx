@@ -64,7 +64,15 @@ export default function Apply() {
   const status = me.driver?.status;
 
   if (status === "PENDING_REVIEW") return <Pending onRefresh={refresh} onSignOut={signOut} />;
-  if (status === "REJECTED") return <Rejected onSignOut={signOut} />;
+  // Approved while he was looking at the waiting screen. This fell through to
+  // the blank application form: he pressed "Check again", was approved, and was
+  // shown step 1 as if he had never applied.
+  if (status === "ACTIVE") return <Redirect href="/(driver)" />;
+  // A suspended driver used to fall through to the application form, as if he
+  // had never applied — never told he was off the road, let alone why.
+  if (status === "REJECTED" || status === "SUSPENDED") {
+    return <OffTheRoad suspended={status === "SUSPENDED"} reason={me.driver?.statusReason ?? null} onSignOut={signOut} />;
+  }
   return <Details />;
 }
 
@@ -79,15 +87,19 @@ function Details() {
   const [name, setName] = useState(me?.name ?? "");
   const [plate, setPlate] = useState("");
   const [cni, setCni] = useState("");
-  const [zones, setZones] = useState<{ code: string; name: string }[]>([]);
+  const [zones, setZones] = useState<{ code: string; name: string; moto?: boolean }[]>([]);
   const [homeZone, setHomeZone] = useState<string | null>(null);
+  /** Taxi, or a moto where motos run. Asked only once some zone allows motos. */
+  const [vehicle, setVehicle] = useState<"CAR" | "MOTO">("CAR");
+  const [spareHelmet, setSpareHelmet] = useState(false);
+  const motoSomewhere = zones.some((z) => z.moto);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Phrase | null>(null);
 
   useEffect(() => {
     void geo
       .zones()
-      .then((r) => setZones(r.zones.map((z) => ({ code: z.code, name: z.name }))))
+      .then((r) => setZones(r.zones.map((z) => ({ code: z.code, name: z.name, moto: z.moto }))))
       .catch(() => undefined);
   }, []);
 
@@ -102,6 +114,7 @@ function Details() {
         plate: plate.trim(),
         cniNumber: cni.trim(),
         ...(homeZone ? { homeZone } : {}),
+        ...(vehicle === "MOTO" ? { vehicleType: "MOTO" as const, hasSpareHelmet: spareHelmet } : {}),
       });
       await refresh();
       // Straight on to the photographs — the application is not much use
@@ -158,7 +171,49 @@ function Details() {
             </View>
           </Field>
 
-          <Field label={t(S.apply.plateOnTaxi)}>
+          {/*
+            Taxi or moto — only once motos run somewhere. Buea is taxis; a
+            Limbe or Tiko bendskin man needs to be able to say what he rides.
+          */}
+          {motoSomewhere ? (
+            <Field label={t(S.apply.whatDrive)}>
+              <View style={styles.chips}>
+                {(["CAR", "MOTO"] as const).map((v) => {
+                  const on = vehicle === v;
+                  return (
+                    <Pressable
+                      key={v}
+                      onPress={() => setVehicle(v)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: on }}
+                      accessibilityLabel={t(v === "CAR" ? S.apply.taxi : S.apply.moto)}
+                      style={({ pressed }) => [styles.chip, on && styles.chipOn, pressed && styles.pressed]}
+                    >
+                      <Text style={[styles.chipText, on && styles.chipTextOn]}>
+                        {t(v === "CAR" ? S.apply.taxi : S.apply.moto)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {vehicle === "MOTO" ? (
+                <Pressable
+                  onPress={() => setSpareHelmet((s) => !s)}
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: spareHelmet }}
+                  accessibilityLabel={t(S.apply.spareHelmet)}
+                  style={({ pressed }) => [styles.chip, styles.helmetChip, spareHelmet && styles.chipOn, pressed && styles.pressed]}
+                >
+                  <Text style={[styles.chipText, spareHelmet && styles.chipTextOn]}>
+                    {spareHelmet ? "✓ " : ""}
+                    {t(S.apply.spareHelmet)}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </Field>
+          ) : null}
+
+          <Field label={t(vehicle === "MOTO" ? S.apply.plateOnMoto : S.apply.plateOnTaxi)}>
             <TextInput
               style={[styles.input, styles.plate, plate ? styles.inputOn : null]}
               value={plate}
@@ -295,8 +350,16 @@ function Pending({ onRefresh, onSignOut }: { onRefresh: () => Promise<void>; onS
   );
 }
 
-function Rejected({ onSignOut }: { onSignOut: () => void }) {
+/**
+ * Turned down, or taken off the road — and told why.
+ *
+ * Ops must write a reason for both, and the terms promise "we will tell you
+ * why". The reason is shown here in ops' own words, with the way to reach a
+ * person directly under it.
+ */
+function OffTheRoad({ suspended, reason, onSignOut }: { suspended: boolean; reason: string | null; onSignOut: () => void }) {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const t = useT();
   return (
     <ScrollView
@@ -307,10 +370,25 @@ function Rejected({ onSignOut }: { onSignOut: () => void }) {
       ]}
     >
       <View style={styles.waitingWords}>
-        <Text style={styles.h1Centre}>{t(S.apply.refused)}</Text>
-        <Text style={styles.subCentre}>{t(S.apply.refusedWhy)}</Text>
+        <Text style={styles.h1Centre}>{t(suspended ? S.apply.suspended : S.apply.refused)}</Text>
+        <Text style={styles.subCentre}>{t(suspended ? S.apply.suspendedWhy : S.apply.refusedWhy)}</Text>
       </View>
+
+      {reason ? (
+        <View style={styles.reasonBox}>
+          <Text style={styles.reasonLabel}>{t(S.apply.theReason)}</Text>
+          <Text style={styles.reasonText}>{reason}</Text>
+        </View>
+      ) : null}
+
       <View style={styles.spacer} />
+      <Pressable
+        onPress={() => router.push("/help")}
+        accessibilityRole="button"
+        style={({ pressed }) => [styles.ghost, pressed && styles.pressed]}
+      >
+        <Text style={styles.ghostLabel}>{t(S.apply.talkToUs)}</Text>
+      </Pressable>
       <Pressable onPress={onSignOut} accessibilityRole="button" style={styles.signOut}>
         <Text style={styles.signOutLabel}>{t(S.apply.signOut)}</Text>
       </Pressable>
@@ -403,6 +481,7 @@ const styles = StyleSheet.create({
     backgroundColor: c.card,
   },
   chipOn: { borderWidth: 2, borderColor: c.actionBright, backgroundColor: c.actionTint },
+  helmetChip: { marginTop: space.sm, alignSelf: "flex-start" },
   chipText: { ...type.secondaryStrong, color: c.inkSoft },
   chipTextOn: { color: c.action },
 
@@ -460,4 +539,15 @@ const styles = StyleSheet.create({
 
   signOut: { minHeight: touch.min, alignItems: "center", justifyContent: "center", marginTop: space.md },
   signOutLabel: { ...type.body, color: c.muted },
+  reasonBox: {
+    gap: space.xs,
+    marginTop: space.xl,
+    padding: space.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: c.edge,
+    backgroundColor: c.card,
+  },
+  reasonLabel: { ...type.secondary, color: c.muted },
+  reasonText: { ...type.body, color: c.ink },
 });

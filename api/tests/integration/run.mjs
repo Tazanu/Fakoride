@@ -42,6 +42,10 @@ const SUITES = [
   "05-remaining-surface.mjs",
   "06-push.mjs",
   "07-two-servers.mjs",
+  "08-fares-and-the-way-back.mjs",
+  "09-launch-fixes.mjs",
+  "10-promotions.mjs",
+  "11-support.mjs",
 ];
 
 /** Each run's own database. The prefix is what the drop below checks for. */
@@ -163,6 +167,11 @@ async function waitForHealth(deadlineMs) {
 import "dotenv/config";
 guardDatabaseUrl();
 
+// The suites test the access fee and the block it puts on a driver. A local
+// .env that switches fees off for trying the app must not switch them off
+// here — set before anything is spawned, so every server and suite inherits it.
+process.env.CHARGE_ACCESS_FEES = "true";
+
 // An API already answering on this port would be the one the suites talk to —
 // the dev server, on the dev database — while the one started below fails to
 // bind and nobody notices. Stop the dev server first.
@@ -243,6 +252,13 @@ const PUSH_STANDIN = `http://127.0.0.1:${pushStandIn.address().port}`;
 // Serves while the suites run, and does not hold the runner open after them.
 pushStandIn.unref();
 
+// Whatever this machine's .env switches on for trying the app by hand, the
+// suites run with Fako spending nothing unless a suite says otherwise. Set
+// here, so every server a suite starts for itself inherits it too.
+process.env.FIRST_RIDE_DISCOUNT_XAF = "0";
+process.env.INVITE_REWARD_XAF = "0";
+process.env.WEEKLY_BONUS_TIERS = "";
+
 console.log("\nStarting the API.");
 const server = spawn(process.execPath, [TSX, "src/server.ts"], {
   stdio: ["ignore", "pipe", "pipe"],
@@ -266,8 +282,21 @@ const server = spawn(process.execPath, [TSX, "src/server.ts"], {
     // As on Render: one proxy in front, so X-Forwarded-For names the caller.
     // The suites use it to arrive from addresses of their own.
     TRUST_PROXY: "1",
+    // The watchdog looks once a minute in production. The suites age a ride
+    // or silence a driver and then wait for it, so here it looks every second.
+    WATCHDOG_INTERVAL_SECONDS: "1",
+    // Who is texted when somebody presses Get help, and the number the app
+    // tells people to call. Read back out of the log like the sign-in codes.
+    OPS_ALERT_PHONES: "+237600000098",
     // Never Expo itself: a test run must not wake a real phone.
     EXPO_PUSH_URL: `${PUSH_STANDIN}/--/api/v2/push/send`,
+    // Written the way a person types it into Render, spaces and all.
+    SUPPORT_PHONE: "+237 6 77 00 00 07",
+    SUPPORT_WHATSAPP: "",
+    // Promotions off, as in production until somebody decides otherwise.
+    // Suite 10 starts its own server with them on.
+    FIRST_RIDE_DISCOUNT_XAF: "0",
+    INVITE_REWARD_XAF: "0",
   },
 });
 server.stdout.pipe(logFile);

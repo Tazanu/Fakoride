@@ -10,6 +10,7 @@ import { authRouter } from "./modules/auth";
 import { geoRouter } from "./modules/geo";
 import { profileRouter } from "./modules/profile";
 import { trustedContactsRouter } from "./modules/contacts";
+import { accountRouter } from "./modules/account";
 import { faresRouter } from "./modules/fares";
 import { driversRouter } from "./modules/drivers";
 import { tripsRouter } from "./modules/trips";
@@ -18,6 +19,9 @@ import { demandRouter } from "./modules/demand";
 import { complaintsRouter } from "./modules/safety";
 import { publicShareRouter } from "./modules/share";
 import { driverPaymentsRouter, paymentsWebhookRouter } from "./modules/payments/routes";
+import { publicPagesRouter } from "./modules/public-pages";
+import { invitesRouter } from "./modules/promos";
+import { adminSupportRouter, supportRouter } from "./modules/support";
 
 export function createApp(): express.Express {
   const app = express();
@@ -40,9 +44,24 @@ export function createApp(): express.Express {
 
   app.use(rateLimit(RULES.everything));
 
+  // The Terms, the Privacy policy, how to delete an account, the support number.
+  app.use(publicPagesRouter());
+
   app.use("/auth", authRouter());
   app.use("/geo", geoRouter());
+  // Who to call. Public: somebody who cannot sign in needs it most.
+  app.get("/support", (_req, res) => {
+    const digits = (v?: string) => (v ? v.replace(/[^\d+]/g, "") : null);
+    const phone = digits(env.SUPPORT_PHONE);
+    res.json({ phone, whatsapp: digits(env.SUPPORT_WHATSAPP) ?? phone, email: env.SUPPORT_EMAIL });
+  });
+
   app.use("/me/contacts", trustedContactsRouter());
+  app.use("/me/invite", invitesRouter());
+  // Not /support: that is the public help page anybody can open.
+  app.use("/me/support", supportRouter());
+  // A copy of your data, and deleting your account.
+  app.use("/me", accountRouter());
   app.use("/me", profileRouter());
   app.use("/fares", faresRouter({ mobileDiscountXaf: env.MOBILE_PAYMENT_DISCOUNT_XAF }));
   app.use("/drivers", driversRouter());
@@ -50,6 +69,7 @@ export function createApp(): express.Express {
   app.use("/drivers", driverPaymentsRouter());
   app.use("/trips", tripsRouter());
   app.use("/demand", demandRouter());
+  app.use("/admin/support", adminSupportRouter());
   app.use("/admin", adminRouter());
   app.use("/complaints", complaintsRouter());
   // Unauthenticated: the person watching a trip opens a link, nothing more.

@@ -22,6 +22,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
+  AppState,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -34,12 +35,14 @@ import { useFocusEffect, useRouter } from "expo-router";
 import * as Location from "expo-location";
 import { StarIcon } from "@/ui/icons";
 import { ApiError } from "@/api/client";
-import { shift, trips, type TodaySummary } from "@/api/driver";
+import { auth, money, shift, trips, type TodaySummary } from "@/api/driver";
+import { startPresence, stopPresence } from "@/driver/presence";
 import { useSession } from "@/session/SessionProvider";
 import { useDriverRealtime } from "@/realtime/DriverRealtime";
 import { findMe, useWhereIAm } from "@/ui/position";
 import { MapPanel, Sheet } from "@/ui/map";
 import { ServiceNotice } from "@/ui/notice";
+import { BackToRide, openingRide } from "@/ui/back-to-ride";
 import { S } from "@/content/strings";
 import { useT, type Phrase } from "@/ui/i18n";
 import { palette, radius, space, touch, type, xaf } from "@/theme";
@@ -52,7 +55,7 @@ export default function Home() {
   const router = useRouter();
   const { me } = useSession();
   const insets = useSafeAreaInsets();
-  const { offer, clearOffer } = useDriverRealtime();
+  const { offer, clearOffer, takenOffline, acknowledgeTakenOffline } = useDriverRealtime();
   // The map opens where he is, not where Buea is.
   const where = useWhereIAm();
   const t = useT();
@@ -62,7 +65,74 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<Phrase | null>(null);
+  /** Where the server placed him when he went online, so he can see it is right. */
+  const [near, setNear] = useState<string | null>(null);
   const [answering, setAnswering] = useState(false);
+  /** Old access fees standing between him and going online, in francs. Zero: none. */
+  const [owed, setOwed] = useState(0);
+  const [paying, setPaying] = useState(false);
+  const [feeNote, setFeeNote] = useState<Phrase | null>(null);
+
+  /**
+   * His phone reports where it is for exactly as long as he is online.
+   *
+   * Tied to the state rather than to the button, so it is also right when he
+   * opens the app already online from this morning, and when something other
+   * than his own thumb takes him offline.
+   */
+  const noticeTitle = t(S.driver.onlineNoticeTitle);
+  const noticeBody = t(S.driver.onlineNoticeBody);
+  useEffect(() => {
+    if (online) void startPresence({ title: noticeTitle, body: noticeBody });
+    else void stopPresence();
+  }, [online, noticeTitle, noticeBody]);
+
+  /**
+   * The server took him offline: his phone went quiet for too long. Say so —
+   * a switch that flips by itself with no explanation looks like a fault.
+   */
+  useEffect(() => {
+    if (!takenOffline) return;
+    setOnline(false);
+    setError(S.driver.takenOffline);
+    acknowledgeTakenOffline();
+  }, [takenOffline, acknowledgeTakenOffline]);
+
+  /**
+   * Ask the server rather than trust the switch — when this screen opens, and
+   * every time he comes back to the app.
+   *
+   * Coming back: he may have been taken offline while the phone was in his
+   * pocket and the socket that would have told him was asleep.
+   *
+   * Opening: the starting value is the session's, from when he signed in. He
+   * goes online, does a ride, presses Done, and this screen is mounted afresh —
+   * still holding that sign-in answer. It said "You're offline" while dispatch
+   * went on sending him rides, which is the worse way round to be wrong.
+   *
+   * Asked directly, not through the session's own refresh: that one signs a
+   * person out on any answer it does not understand, which is right at start-up
+   * and far too much for a glance at one flag every time the screen wakes.
+   */
+  const toggles = useRef(0);
+  useEffect(() => {
+    const check = () => {
+      const asked = toggles.current;
+      void auth
+        .me()
+        .then((fresh) => {
+          // He pressed the switch while we were asking; his press is newer.
+          if (asked !== toggles.current || !fresh.driver) return;
+          setOnline(fresh.driver.online);
+        })
+        .catch(() => undefined);
+    };
+    check();
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "active") check();
+    });
+    return () => sub.remove();
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -80,12 +150,14 @@ export default function Home() {
   );
 
   async function toggleOnline() {
+    toggles.current += 1;
     setBusy(true);
     setError(null);
     try {
       if (online) {
         await shift.goOffline();
         setOnline(false);
+        setNear(null);
       } else {
         // Dispatch searches by position, so there is nothing to go online with
         // until he grants this. Asked here, at the moment it is needed.
@@ -99,13 +171,32 @@ export default function Home() {
           setError(S.driver.turnOnLocation);
           return;
         }
-        await shift.goOnline(fix.lat, fix.lng);
+        const went = await shift.goOnline(fix.lat, fix.lng);
         setOnline(true);
+        setNear(went.zone.name);
+        setOwed(0);
+        setFeeNote(null);
       }
       await load();
     } catch (err) {
       if (err instanceof ApiError && err.code === "not_verified") {
         router.replace("/apply");
+        return;
+      }
+      if (err instanceof ApiError && err.code === "fees_overdue") {
+        // Not an error to apologise for: a bill, with a button that pays it.
+        const balance = await money.balance().catch(() => null);
+        setOwed(balance?.overdueFeesXaf || balance?.unpaidFeesXaf || 0);
+        setFeeNote(null);
+        setError(S.driver.feesOverdue);
+        return;
+      }
+      if (err instanceof ApiError && err.code === "outside_service_area") {
+        // Filled here: the error line takes a phrase, and this one has numbers in it.
+        const d = (err.details ?? {}) as { km?: number; nearestZone?: string };
+        const vars = { km: d.km ?? "?", zone: d.nearestZone ?? "Buea" };
+        const fill = (s: string) => s.replace("{km}", String(vars.km)).replace("{zone}", vars.zone);
+        setError({ en: fill(S.driver.outsideArea.en), fr: fill(S.driver.outsideArea.fr) });
         return;
       }
       setError(
@@ -118,18 +209,50 @@ export default function Home() {
     }
   }
 
+  /**
+   * Put the MoMo prompt on his phone. One unpaid day per press — the server
+   * will not stack two prompts on one handset — so the note says what is left.
+   */
+  async function payFees() {
+    setPaying(true);
+    setFeeNote(null);
+    try {
+      const result = await money.payFees();
+      if (result.status === "FAILED" || result.status === "EXPIRED") {
+        setFeeNote(S.driver.feesRefused);
+      } else if (result.status === "NOTHING_DUE") {
+        setOwed(0);
+        setError(null);
+        setFeeNote(S.driver.feesSettled);
+      } else {
+        setFeeNote(S.driver.feesPrompted);
+      }
+    } catch (err) {
+      setFeeNote(err instanceof ApiError && err.offline ? S.driver.offlineMoment : S.driver.didNotWorkTryAgain);
+    } finally {
+      setPaying(false);
+    }
+  }
+
   async function accept() {
     if (!offer) return;
     setAnswering(true);
     try {
       await trips.accept(offer.tripId);
       const id = offer.tripId;
+      // He is going there himself; the home screen need not send him again.
+      openingRide(id);
       clearOffer();
       router.push({ pathname: "/(driver)/job/[id]", params: { id } });
     } catch (err) {
       // Somebody else took it, or it expired while he was deciding. Neither is
       // his fault and neither is worth a dialog — the offer just goes.
-      if (err instanceof ApiError && (err.code === "already_taken" || err.code === "offer_expired")) {
+      // `offer_gone` is what the server actually says; the other two are older
+      // names for it. `finish_current_ride`: he already has somebody in the car.
+      if (
+        err instanceof ApiError &&
+        ["offer_gone", "wrong_state", "finish_current_ride", "already_taken", "offer_expired"].includes(err.code)
+      ) {
         clearOffer();
         return;
       }
@@ -171,7 +294,10 @@ export default function Home() {
         <View style={[styles.statusBar, { top: insets.top + space.sm }]}>
           <View style={styles.statusLeft}>
             <View style={[styles.dot, online ? styles.dotOn : styles.dotOff]} />
-            <Text style={styles.statusText}>{t(online ? S.driver.online : S.driver.offline)}</Text>
+            <View>
+              <Text style={styles.statusText}>{t(online ? S.driver.online : S.driver.offline)}</Text>
+              {online && near ? <Text style={styles.statusNear}>{t(S.driver.onlineNear, { zone: near })}</Text> : null}
+            </View>
           </View>
           <Pressable
             onPress={toggleOnline}
@@ -192,6 +318,7 @@ export default function Home() {
 
       <Sheet handle={false} style={styles.sheet}>
         <ServiceNotice />
+        <BackToRide side="driver" />
 
         <View style={styles.stats}>
           <Stat label={t(S.driver.today)} value={`${xaf(today?.earnedXaf ?? 0)} F`} />
@@ -208,6 +335,28 @@ export default function Home() {
         ) : null}
 
         {error ? <Text style={styles.error}>{t(error)}</Text> : null}
+
+        {owed > 0 ? (
+          <View style={styles.owed}>
+            <Text style={styles.owedAmount}>{t(S.driver.feesOwed, { amount: xaf(owed) })}</Text>
+            <Pressable
+              onPress={() => void payFees()}
+              disabled={paying}
+              accessibilityRole="button"
+              accessibilityState={{ busy: paying }}
+              style={({ pressed }) => [styles.owedButton, pressed && styles.pressed]}
+            >
+              {paying ? (
+                <ActivityIndicator size="small" color={c.onAction} />
+              ) : (
+                <Text style={styles.owedButtonLabel}>{t(S.driver.payNow)}</Text>
+              )}
+            </Pressable>
+            {feeNote ? <Text style={styles.owedNote}>{t(feeNote)}</Text> : null}
+          </View>
+        ) : feeNote ? (
+          <Text style={styles.owedNote}>{t(feeNote)}</Text>
+        ) : null}
 
         {fee ? (
           <View style={[styles.feeRow, fee.paid ? styles.feePaid : styles.feeDue]}>
@@ -291,10 +440,14 @@ function OfferCard({
     };
   }, [offer.tripId, offer.expiresInSeconds]);
 
+  // Minutes by road when the server could route it — that is what he weighs.
+  // Distance as the crow flies otherwise, as before.
   const away =
-    offer.pickupDistanceM < 1000
-      ? t(S.driver.metresAway, { n: Math.round(offer.pickupDistanceM / 10) * 10 })
-      : t(S.driver.kmAway, { n: (offer.pickupDistanceM / 1000).toFixed(1) });
+    offer.pickupMinutes != null
+      ? t(S.driver.minAway, { n: offer.pickupMinutes })
+      : offer.pickupDistanceM < 1000
+        ? t(S.driver.metresAway, { n: Math.round(offer.pickupDistanceM / 10) * 10 })
+        : t(S.driver.kmAway, { n: (offer.pickupDistanceM / 1000).toFixed(1) });
 
   return (
     <View style={styles.offer}>
@@ -322,12 +475,28 @@ function OfferCard({
           </Text>
           <Text style={styles.wellAway}>· {away}</Text>
         </View>
+        {/* Where at the pickup she is — read before he decides, not after. */}
+        {offer.pickupNote ? (
+          <Text style={styles.wellNote} numberOfLines={2}>
+            {t(S.job.herNote, { note: offer.pickupNote })}
+          </Text>
+        ) : null}
         <View style={styles.wellRow}>
           <View style={styles.wellEnd} />
           <Text style={styles.wellPlace} numberOfLines={1}>
             {offer.dropLabel}
           </Text>
         </View>
+        {/* Stops make it a longer job than its two ends — said before he decides. */}
+        {offer.stopCount ? (
+          <Text style={styles.wellNote}>
+            {offer.stopCount === 1 ? t(S.driver.oneStop) : t(S.driver.manyStops, { n: offer.stopCount })}
+          </Text>
+        ) : null}
+        {/* The price above is his whole fare; part of it comes from us, not her. */}
+        {offer.fromFakoXaf ? (
+          <Text style={styles.wellNote}>{t(S.driver.fromFako, { n: xaf(offer.fromFakoXaf) })}</Text>
+        ) : null}
       </View>
 
       <View style={styles.offerActions}>
@@ -384,6 +553,7 @@ const styles = StyleSheet.create({
   dotOn: { backgroundColor: c.actionBright },
   dotOff: { backgroundColor: c.lineStrong },
   statusText: { ...type.bodyStrong, fontSize: 15, color: c.ink },
+  statusNear: { ...type.secondary, color: c.inkSoft },
   switch: {
     width: 62,
     height: 34,
@@ -433,6 +603,7 @@ const styles = StyleSheet.create({
   /* A well inside the card, one step darker so the stops read as inset. */
   well: { gap: space.sm, padding: space.md, borderRadius: radius.sm, backgroundColor: c.actionDeep },
   wellRow: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  wellNote: { ...type.secondary, color: c.onAction, marginLeft: space.lg, fontStyle: "italic" },
   wellStart: { width: 9, height: 9, borderRadius: 5, borderWidth: 2.5, borderColor: c.onActionBright },
   wellEnd: { width: 9, height: 9, borderRadius: 2, backgroundColor: c.amber },
   wellPlace: { ...type.secondaryStrong, fontSize: 14, color: c.onAction, flexShrink: 1 },
@@ -462,6 +633,18 @@ const styles = StyleSheet.create({
   acceptLabel: { ...type.button, fontSize: 16, color: c.action },
 
   error: { ...type.secondary, color: c.danger },
+
+  owed: { borderRadius: radius.md, backgroundColor: c.fill, padding: space.lg, gap: space.md },
+  owedAmount: { ...type.bodyStrong, color: c.ink },
+  owedButton: {
+    minHeight: touch.secondaryButtonMinHeight,
+    borderRadius: radius.md,
+    backgroundColor: c.action,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  owedButtonLabel: { ...type.bodyStrong, color: c.onAction },
+  owedNote: { ...type.secondary, color: c.inkSoft },
 
   feeRow: { borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.md },
   feePaid: { backgroundColor: c.actionTint },

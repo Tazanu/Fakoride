@@ -257,10 +257,35 @@ export function authRouter(): Router {
     asyncHandler(async (req, res) => {
       const user = await prisma.user.findUnique({
         where: { id: req.user!.sub },
-        include: { driver: true },
+        include: {
+          driver: {
+            include: {
+              // The last decision ops wrote down, for a driver who is off the road.
+              reviews: {
+                where: { action: { in: ["SUSPENDED", "REJECTED"] } },
+                orderBy: { at: "desc" },
+                take: 1,
+                select: { note: true },
+              },
+            },
+          },
+        },
       });
       if (!user) throw new ApiError(404, "no_account", "This account no longer exists.");
+      const offTheRoad = user.driver?.status === "SUSPENDED" || user.driver?.status === "REJECTED";
       res.json({
+        /**
+         * Only when the token is out of date about what this account is.
+         *
+         * A role changes while a token is still alive: somebody applies to
+         * drive on another phone, or ops grants or revokes admin. The token
+         * goes on saying the old thing until it expires, and every route that
+         * checks it refuses. The app asks this question each time it opens, so
+         * this is where a stale token is quietly replaced.
+         */
+        ...(req.user!.role !== user.role
+          ? { token: signToken({ sub: user.id, role: user.role, phone: user.phone }) }
+          : {}),
         id: user.id,
         phone: user.phone,
         name: user.name,
@@ -276,6 +301,9 @@ export function authRouter(): Router {
               online: user.driver.online,
               rating: user.driver.rating,
               tripCount: user.driver.tripCount,
+              // Ops is required to write a reason, and the terms promise he is
+              // told it. Until now it was kept and never shown to him.
+              statusReason: offTheRoad ? (user.driver.reviews[0]?.note ?? null) : null,
             }
           : null,
       });

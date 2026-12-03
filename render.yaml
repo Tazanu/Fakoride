@@ -73,6 +73,35 @@ services:
       - key: PUBLIC_API_URL
         value: https://fako-ride-api.onrender.com
 
+      # The rider app in a browser (fako-ride-web, below) calls the API from its
+      # own address, so the API has to allow that one site and no other. If
+      # Render gives the web app a different address, change this to match.
+      - key: CORS_ORIGINS
+        value: https://fako-ride-web.onrender.com
+      # The public price list (/prices) links "Book a taxi" here.
+      - key: WEB_APP_URL
+        value: https://fako-ride-web.onrender.com
+
+      # Road routes and arrival times, from fako-ride-osrm below, over Render's
+      # private network. If that service is ever removed, delete this too and
+      # the API goes back to straight-line estimates — nothing breaks.
+      - key: OSRM_URL
+        fromService:
+          type: pserv
+          name: fako-ride-osrm
+          property: hostport
+
+      # Who is texted the moment somebody presses Get help: your own phone, and
+      # anybody else on call. Comma-separated, like +237670000000,+237680000000.
+      # The API refuses to start with this empty — an alarm that reaches only a
+      # web page nobody has open is an alarm nobody answers.
+      - key: OPS_ALERT_PHONES
+        sync: false
+      # The number the app tells riders and drivers to call. Shown on the account
+      # screen and on the delete-account page. Leave empty and those simply hide.
+      - key: SUPPORT_PHONE
+        sync: false
+
       # Only if "enhanced push security" is switched on in the Expo project.
       - key: EXPO_ACCESS_TOKEN
         sync: false
@@ -102,6 +131,53 @@ services:
       - path: /*
         name: Referrer-Policy
         value: no-referrer
+
+  # The rider app in a browser — "Fako Ride Lite". The same app as the phones,
+  # exported for the web: real Fako map, live driver, and "Add to home screen"
+  # to install it with no store download. A static site, free on Render.
+  #
+  # It calls the API directly at its own address rather than through a /api
+  # rewrite like the ops console: the live connection (driver positions, ride
+  # offers) is a websocket, and a static site's rewrite does not carry one.
+  # The API allows exactly this origin — see CORS_ORIGINS above.
+  - type: web
+    name: fako-ride-web
+    runtime: static
+    rootDir: apps/mobile
+    buildCommand: npm ci && npx expo export --platform web
+    staticPublishPath: dist
+    envVars:
+      # Baked into the page at build time. Change it here and redeploy if the
+      # API's address ever changes.
+      - key: EXPO_PUBLIC_API_URL
+        value: https://fako-ride-api.onrender.com
+    routes:
+      # One page app: every address is index.html, and the app routes itself.
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
+      # A new service worker must be picked up on the next visit, never cached.
+      - path: /sw.js
+        name: Cache-Control
+        value: no-cache
+
+  # Road routing (OSRM) over Fako's roads: the route line on every map, real
+  # arrival times, and which driver is nearest by road rather than as the crow
+  # flies. Private: only the API can reach it. The build downloads
+  # OpenStreetMap's Cameroon extract and prepares Fako's roads — see
+  # osrm/Dockerfile. Render's private services have no free plan; starter is
+  # the smallest, and Fako's graph fits in it with room to spare.
+  - type: pserv
+    name: fako-ride-osrm
+    runtime: docker
+    rootDir: osrm
+    dockerfilePath: ./Dockerfile
+    region: frankfurt
+    plan: starter
 
   # Codes, positions and live offers: short-lived by design, so nothing here
   # needs to survive a restart. Reachable only from the API, never the internet.

@@ -33,7 +33,17 @@ export const EXPO_TOKEN = /^Expo(nent)?PushToken\[[^\]]+\]$/;
 /** A hung push must not hold a dispatch loop open. */
 const PUSH_TIMEOUT_MS = 8_000;
 
-export type PushKind = "offer" | "accepted" | "arrived" | "no_driver" | "driver_cancelled";
+export type PushKind =
+  | "offer"
+  | "accepted"
+  | "arrived"
+  | "no_driver"
+  | "driver_cancelled"
+  | "taken_offline"
+  | "payment_failed"
+  | "invite_reward"
+  | "support_reply"
+  | "bonus_earned";
 
 type Words = { title: string; body: string };
 
@@ -61,6 +71,32 @@ const TEXT: Record<PushKind, { en: Words; fr: Words }> = {
     en: { title: "Your driver dropped the ride", body: "We are finding you another taxi. Nothing has been charged." },
     fr: { title: "Le chauffeur a abandonné la course", body: "Nous vous cherchons un autre taxi. Rien n'a été facturé." },
   },
+  // To a driver whose phone went quiet. Without it he believes he is waiting
+  // for rides all afternoon while none can reach him.
+  taken_offline: {
+    en: { title: "You are offline", body: "We lost your position, so rides stopped coming. Open Fako Ride to go back online." },
+    fr: { title: "Vous êtes hors ligne", body: "Nous avons perdu votre position. Ouvrez Fako Ride pour vous remettre en ligne." },
+  },
+  // Said plainly that nothing left her account, because that is the first
+  // thing anybody wonders about a payment that failed.
+  payment_failed: {
+    en: { title: "Your payment did not go through", body: "Nothing was taken. Pay the {price} FCFA in cash, or open the app to try again." },
+    fr: { title: "Votre paiement n'a pas abouti", body: "Rien n'a été prélevé. Payez les {price} FCFA en espèces, ou ouvrez l'application pour réessayer." },
+  },
+  // To the rider who invited a friend, the moment that friend's ride is done.
+  invite_reward: {
+    en: { title: "Your friend took a ride", body: "{price} FCFA off your next ride paid by MoMo or Orange Money." },
+    fr: { title: "Votre ami a fait une course", body: "{price} FCFA de réduction sur votre prochaine course payée par MoMo ou Orange Money." },
+  },
+  // The desk answered. The first words of it, so she knows whether to open it now.
+  support_reply: {
+    en: { title: "Fako Ride support", body: "{text}" },
+    fr: { title: "Assistance Fako Ride", body: "{text}" },
+  },
+  bonus_earned: {
+    en: { title: "Weekly bonus: {price} FCFA", body: "You reached {rides} rides this week. It is added to what we hold for you." },
+    fr: { title: "Prime de la semaine : {price} FCFA", body: "Vous avez atteint {rides} courses cette semaine. Elle s'ajoute à ce que nous gardons pour vous." },
+  },
 };
 
 /**
@@ -73,6 +109,11 @@ const CHANNEL: Record<PushKind, string> = {
   arrived: "trips",
   no_driver: "trips",
   driver_cancelled: "trips",
+  taken_offline: "trips",
+  payment_failed: "trips",
+  invite_reward: "trips",
+  support_reply: "trips",
+  bonus_earned: "trips",
 };
 
 /** 1500 → "1 500", the way a price is written on a kiosk here. */

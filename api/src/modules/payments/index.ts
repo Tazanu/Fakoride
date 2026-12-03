@@ -32,6 +32,11 @@ function select(): PaymentProvider {
 
 export const payments: PaymentProvider = select();
 
+// Just as loud: a production box with this off is giving the service away.
+if (!env.CHARGE_ACCESS_FEES) {
+  logger.warn("access fees: OFF — drivers go online free and no fee is collected (CHARGE_ACCESS_FEES=false)");
+}
+
 export * from "./provider";
 export { FakePaymentProvider } from "./fake";
 export { FapshiProvider } from "./fapshi";

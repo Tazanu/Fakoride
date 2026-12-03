@@ -11,7 +11,7 @@
  *   ACCEPTED           somebody is coming, and here is who
  *   ARRIVED            he is outside; the PIN becomes the whole screen
  *   IN_PROGRESS        moving
- *   COMPLETED          what it cost
+ *   COMPLETED          what it cost, and whether the money actually moved
  *   NO_DRIVER_FOUND    nobody took it — said plainly, with a way out
  *
  * The PIN is not in the artboard and is kept anyway, because it is the safety
@@ -26,7 +26,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Linking,
   Pressable,
   ScrollView,
@@ -36,6 +35,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { Alert } from "@/ui/alert";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { PhoneCallIcon, SealCheckIcon, ShareNetworkIcon, StarIcon, WarningIcon } from "@/ui/icons";
@@ -50,8 +50,9 @@ import {
   type TripDetail,
 } from "@/api/rider";
 import { useRiderRealtime } from "@/realtime/RiderRealtime";
-import { findMe, useWhereIAm } from "@/ui/position";
+import { findMe, useLivePosition } from "@/ui/position";
 import { MapPanel, MapPill, Sheet } from "@/ui/map";
+import { useTripRoute } from "@/ui/use-trip-route";
 import { Face, useTripFace } from "@/ui/trip-face";
 import { RateRide } from "@/ui/rate-ride";
 import { S } from "@/content/strings";
@@ -82,6 +83,20 @@ function errorFor(err: unknown): Phrase {
   }
 }
 
+/** The words over the price. "You paid" only once the money has moved. */
+function payLine(trip: TripDetail): Phrase {
+  if (trip.status !== "COMPLETED") return S.trip.payOnArrival;
+  switch (trip.fare.state) {
+    case "WAITING":
+    case "FAILED":
+      return S.trip.toPay;
+    case "PAID_IN_CASH":
+      return S.trip.paidCash;
+    default:
+      return S.trip.youPaid;
+  }
+}
+
 /** The line in the pill over the map. */
 function stageLine(status: TripDetail["status"]): Phrase {
   switch (status) {
@@ -100,6 +115,8 @@ function stageLine(status: TripDetail["status"]): Phrase {
       return S.trip.nobodyTook;
     case "CANCELLED_BY_DRIVER":
       return S.trip.heDropped;
+    case "CANCELLED_BY_OPS":
+      return S.trip.weEndedIt;
     default:
       return S.trip.over;
   }
@@ -111,13 +128,15 @@ export default function Trip() {
   const insets = useSafeAreaInsets();
   const t = useT();
   const { version, last, watch, driverPosition } = useRiderRealtime();
-  // Her own position; his comes down the socket while the trip is watched.
-  const where = useWhereIAm();
+  // Her own position, followed while she is on this screen; his comes down
+  // the socket while the trip is watched.
+  const where = useLivePosition(true);
 
   const [trip, setTrip] = useState<TripDetail | null>(null);
   const [error, setError] = useState<Phrase | null>(null);
   const [busy, setBusy] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [paying, setPaying] = useState(false);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -171,6 +190,46 @@ export default function Trip() {
       poll.current = null;
     };
   }, [searching, load]);
+
+  /**
+   * While a prompt is on her phone, look every few seconds.
+   *
+   * The socket says when it lands or fails; this is for the socket that was
+   * dropped while she was in the USSD menu, which is most of them.
+   */
+  const fareWaiting = trip?.status === "COMPLETED" && trip.fare.state === "WAITING";
+  useEffect(() => {
+    if (!fareWaiting) return;
+    const every = setInterval(() => void load(), 5_000);
+    return () => clearInterval(every);
+  }, [fareWaiting, load]);
+
+  /**
+   * The road: the taxi coming to her, then the ride itself. Drawn on the map
+   * and turned into minutes, re-asked as his position comes down the socket.
+   */
+  const routable = trip?.status === "ACCEPTED" || trip?.status === "ARRIVED" || trip?.status === "IN_PROGRESS";
+  const route = useTripRoute(
+    routable && id ? () => trips.route(id) : null,
+    trip?.status ?? "",
+    driverPosition ? `${driverPosition.lat},${driverPosition.lng}` : "",
+  );
+
+  async function payAgain() {
+    if (!id) return;
+    setPaying(true);
+    setError(null);
+    try {
+      const { fare } = await trips.payAgain(id);
+      setTrip((current) => (current ? { ...current, fare } : current));
+    } catch (err) {
+      // Already paid, by phone or in cash: the screen catches up and says so.
+      if (err instanceof ApiError && err.code === "already_paid") await load();
+      else setError(errorFor(err));
+    } finally {
+      setPaying(false);
+    }
+  }
 
   function confirmCancel() {
     if (!id) return;
@@ -247,8 +306,17 @@ export default function Trip() {
     trip.status === "COMPLETED" ||
     trip.status === "NO_DRIVER_FOUND" ||
     trip.status === "CANCELLED_BY_RIDER" ||
-    trip.status === "CANCELLED_BY_DRIVER";
+    trip.status === "CANCELLED_BY_DRIVER" ||
+    trip.status === "CANCELLED_BY_OPS";
   const driver = trip.driver;
+  const minutes =
+    route && !over
+      ? route.leg === "to_pickup" && trip.status === "ACCEPTED"
+        ? t(S.trip.arrivesIn, { n: route.minutes })
+        : route.leg === "to_drop"
+          ? t(S.trip.dropIn, { n: route.minutes })
+          : null
+      : null;
 
   return (
     <ScrollView
@@ -260,6 +328,7 @@ export default function Trip() {
         here={where}
         driver={driver && !over ? driverPosition : null}
         destination={over ? null : trip.drop}
+        route={over ? null : route?.line}
         sketch={{ here: { x: 0.5, y: 0.44 }, ...(driver && !over ? { driver: { x: 0.3, y: 0.74 } } : {}) }}
       >
         <View style={[styles.pillWrap, { top: insets.top + space.sm }]}>
@@ -294,8 +363,15 @@ export default function Trip() {
           <Text style={styles.waiting}>{t(S.trip.usuallyQuick)}</Text>
         ) : null}
 
+        {/* How long, by road — the number she is actually waiting on. */}
+        {minutes ? <Text style={styles.minutes}>{minutes}</Text> : null}
+
         {trip.status === "NO_DRIVER_FOUND" ? (
           <Text style={styles.waiting}>{t(S.trip.noTaxiTook)}</Text>
+        ) : null}
+
+        {trip.status === "CANCELLED_BY_OPS" ? (
+          <Text style={styles.waiting}>{t(S.trip.weEndedItWhy)}</Text>
         ) : null}
 
         {driver ? (
@@ -322,14 +398,16 @@ export default function Trip() {
                 </Text>
               </View>
             </View>
-            <Pressable
-              onPress={() => void Linking.openURL(`tel:${driver.phone}`)}
-              accessibilityRole="button"
-              accessibilityLabel={t(S.trip.callDriver)}
-              style={({ pressed }) => [styles.callButton, pressed && styles.pressed]}
-            >
-              <PhoneCallIcon size={22} color={c.onAction} />
-            </Pressable>
+            {driver.phone && !over ? (
+              <Pressable
+                onPress={() => void Linking.openURL(`tel:${driver.phone}`)}
+                accessibilityRole="button"
+                accessibilityLabel={t(S.trip.callDriver)}
+                style={({ pressed }) => [styles.callButton, pressed && styles.pressed]}
+              >
+                <PhoneCallIcon size={22} color={c.onAction} />
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
 
@@ -342,15 +420,37 @@ export default function Trip() {
 
         <View style={styles.payRow}>
           <View>
-            <Text style={styles.payLabel}>
-              {t(trip.status === "COMPLETED" ? S.trip.youPaid : S.trip.payOnArrival)}
-            </Text>
+            <Text style={styles.payLabel}>{t(payLine(trip))}</Text>
             <Text style={styles.payAmount}>{xaf(trip.priceXaf)} FCFA</Text>
           </View>
           <View style={styles.payChip}>
-            <Text style={styles.payChipText}>{t(PAYMENT_LABEL[trip.paymentMethod])}</Text>
+            <Text style={styles.payChipText}>
+              {t(trip.fare.state === "PAID_IN_CASH" ? S.trip.cash : PAYMENT_LABEL[trip.paymentMethod])}
+            </Text>
           </View>
         </View>
+
+        {trip.status === "COMPLETED" && trip.fare.state === "WAITING" ? (
+          <View style={styles.fareNote}>
+            <Text style={styles.fareNoteTitle}>{t(S.trip.payWaiting)}</Text>
+            <Text style={styles.fareNoteWhy}>{t(S.trip.payWaitingWhy, { amount: xaf(trip.priceXaf) })}</Text>
+          </View>
+        ) : null}
+
+        {trip.status === "COMPLETED" && trip.fare.state === "FAILED" ? (
+          <View style={[styles.fareNote, styles.fareNoteBad]}>
+            <Text style={[styles.fareNoteTitle, styles.fareNoteTitleBad]}>{t(S.trip.payFailed)}</Text>
+            <Text style={styles.fareNoteWhy}>{t(S.trip.payFailedWhy, { amount: xaf(trip.priceXaf) })}</Text>
+            <Pressable
+              onPress={() => void payAgain()}
+              disabled={paying}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.ghost, styles.fareRetry, pressed && styles.pressed]}
+            >
+              <Text style={styles.ghostLabel}>{t(paying ? S.trip.payAgainBusy : S.trip.payAgain)}</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         {error ? <Text style={styles.error}>{t(error)}</Text> : null}
 
@@ -394,15 +494,22 @@ export default function Trip() {
                 <ShareNetworkIcon size={18} color={c.inkSoft} />
                 <Text style={styles.ghostLabel}>{t(sharing ? S.trip.makingLink : S.trip.shareTrip)}</Text>
               </Pressable>
-              <Pressable
-                onPress={confirmCancel}
-                disabled={busy}
-                accessibilityRole="button"
-                accessibilityLabel={t(S.trip.cancelThisRide)}
-                style={({ pressed }) => [styles.ghost, styles.ghostDanger, pressed && styles.pressed]}
-              >
-                <Text style={styles.ghostDangerLabel}>{t(S.trip.cancelRide)}</Text>
-              </Pressable>
+              {/*
+                Not once the ride has started. The server refuses a cancel from
+                then on — she is in the car — and a button that only ever
+                produces an error should not be on the screen.
+              */}
+              {trip.status === "IN_PROGRESS" ? null : (
+                <Pressable
+                  onPress={confirmCancel}
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityLabel={t(S.trip.cancelThisRide)}
+                  style={({ pressed }) => [styles.ghost, styles.ghostDanger, pressed && styles.pressed]}
+                >
+                  <Text style={styles.ghostDangerLabel}>{t(S.trip.cancelRide)}</Text>
+                </Pressable>
+              )}
             </View>
 
             <Pressable
@@ -608,6 +715,7 @@ const styles = StyleSheet.create({
   pinWarn: { ...type.secondary, color: c.inkSoft, textAlign: "center" },
 
   waiting: { ...type.bodyPlain, color: c.inkSoft },
+  minutes: { ...type.bodyStrong, color: c.ink, marginBottom: space.sm },
 
   driverRow: { flexDirection: "row", alignItems: "center", gap: space.md },
   nameRow: { flexDirection: "row", alignItems: "center", gap: space.sm },
@@ -660,6 +768,20 @@ const styles = StyleSheet.create({
     borderColor: c.actionTintEdge,
   },
   payChipText: { ...type.secondaryStrong, color: c.actionText },
+
+  fareNote: {
+    gap: space.xs,
+    padding: space.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: c.edge,
+    backgroundColor: c.card,
+  },
+  fareNoteBad: { borderColor: c.dangerEdge },
+  fareNoteTitle: { ...type.bodyStrong, color: c.ink },
+  fareNoteTitleBad: { color: c.danger },
+  fareNoteWhy: { ...type.secondary, color: c.inkSoft },
+  fareRetry: { flexGrow: 0, flexBasis: "auto", marginTop: space.sm },
 
   error: { ...type.secondary, color: c.danger },
   spacer: { flexGrow: 1, minHeight: space.lg },

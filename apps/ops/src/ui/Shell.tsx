@@ -19,6 +19,7 @@ export type Section =
   | "safety"
   | "trips"
   | "complaints"
+  | "support"
   | "fares"
   | "drivers"
   | "money"
@@ -31,6 +32,7 @@ const ITEMS: { id: Section; label: string }[] = [
   { id: "safety", label: "Safety" },
   { id: "trips", label: "Live trips" },
   { id: "complaints", label: "Complaints" },
+  { id: "support", label: "Support chat" },
   { id: "fares", label: "Fare rules" },
   { id: "drivers", label: "All drivers" },
   { id: "money", label: "Money" },

@@ -10,7 +10,7 @@
 
 import { useEffect, useRef } from "react";
 import { Stack, useRootNavigationState, useRouter } from "expo-router";
-import * as Notifications from "expo-notifications";
+import { Notifications } from "@/notifications/available";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import * as SplashScreen from "expo-splash-screen";
@@ -23,6 +23,13 @@ import {
   Manrope_700Bold,
 } from "@expo-google-fonts/manrope";
 import { SessionProvider, useSession } from "@/session/SessionProvider";
+// For its side effect: in a browser, keeps one react-native-web false alarm
+// off the development overlay. Nothing on a phone — see the file.
+import "@/dev/quiet-web";
+// For its side effect: defines the task Android delivers a driver's position
+// to. It must exist before any screen does — see the file.
+import "@/driver/presence";
+import { openingRide } from "@/ui/back-to-ride";
 import { palette } from "@/theme";
 
 void SplashScreen.preventAutoHideAsync();
@@ -35,8 +42,8 @@ void SplashScreen.preventAutoHideAsync();
  * only once the navigator exists — navigating before the root has mounted is
  * an error expo-router throws rather than ignores.
  */
-function NotificationRouting() {
-  const response = Notifications.useLastNotificationResponse();
+function NotificationRouting({ lib }: { lib: NonNullable<typeof Notifications> }) {
+  const response = lib.useLastNotificationResponse();
   const router = useRouter();
   const ready = Boolean(useRootNavigationState()?.key);
   const { me } = useSession();
@@ -51,7 +58,9 @@ function NotificationRouting() {
     const data = response.notification.request.content.data as { kind?: string; tripId?: string };
     if (data.kind === "offer") {
       if (me.driver) router.replace("/(driver)");
-    } else if (typeof data.tripId === "string") {
+    } else if (data.kind === "support_reply") {
+      router.push("/chat");
+    } else if (typeof data.tripId === "string" && openingRide(data.tripId)) {
       router.push({ pathname: "/(rider)/trip/[id]", params: { id: data.tripId } });
     }
   }, [response, me, ready, router]);
@@ -94,7 +103,11 @@ export default function RootLayout() {
             animation: "fade",
           }}
         />
-        <NotificationRouting />
+        {/* Not in a browser: there are no push notifications there, and the hook
+            inside throws rather than returning nothing — which left the web
+            build, the one used for looking at screens, a blank page. */}
+        {/* Not on the web, and not in Expo Go on Android: see notifications/available. */}
+        {Notifications ? <NotificationRouting lib={Notifications} /> : null}
       </SessionProvider>
     </SafeAreaProvider>
   );

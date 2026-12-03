@@ -14,7 +14,6 @@
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -22,6 +21,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { Alert } from "@/ui/alert";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { ApiError } from "@/api/client";
@@ -201,6 +201,73 @@ export default function Earnings() {
             </Text>
           </View>
 
+          {/*
+            The case for Fako Ride, in his own week's numbers. Shown straight:
+            in a quiet week a percentage cut can cost less than a day fee, and
+            then it says so instead of claiming a saving that is not there.
+          */}
+          {week.earnedXaf > 0 ? (
+            <View style={[styles.card, week.commission.savedXaf > 0 && styles.vsCard]}>
+              <Text style={styles.cardTitle}>{t(S.money.vsTitle, { rate: week.commission.ratePercent })}</Text>
+              <Text style={styles.cardBody}>
+                {t(S.money.vsTaken, { commission: xaf(week.commission.commissionXaf) })}
+              </Text>
+              <Text style={styles.cardFigure}>
+                {week.commission.savedXaf > 0
+                  ? t(S.money.vsSaved, { fees: xaf(week.commission.feesXaf), saved: xaf(week.commission.savedXaf) })
+                  : t(S.money.vsSlow, { fees: xaf(week.commission.feesXaf) })}
+              </Text>
+            </View>
+          ) : null}
+
+          {/*
+            This week's ride bonus: one sentence on what the next ride is
+            worth, then a bar, then the tiers. Only when Fako is running one.
+          */}
+          {week.bonus && week.bonus.tiers.length > 0 ? (
+            <View style={[styles.card, week.bonus.earnedXaf > 0 && styles.vsCard]}>
+              <View style={styles.bonusHead}>
+                <Text style={styles.cardTitle}>{t(S.money.bonusTitle)}</Text>
+                <Text style={styles.cardBody}>{t(S.money.bonusRides, { n: week.bonus.rides })}</Text>
+              </View>
+              <Text style={styles.cardFigure}>
+                {week.bonus.next
+                  ? week.bonus.next.ridesToGo === 1
+                    ? t(S.money.bonusOneMore, { amount: xaf(week.bonus.next.xaf) })
+                    : t(S.money.bonusNext, { togo: week.bonus.next.ridesToGo, amount: xaf(week.bonus.next.xaf) })
+                  : t(S.money.bonusAllDone)}
+              </Text>
+              {(() => {
+                const top = week.bonus.tiers[week.bonus.tiers.length - 1]!.rides;
+                const share = Math.min(1, week.bonus.rides / top);
+                return (
+                  <View
+                    style={styles.bonusTrack}
+                    accessibilityRole="progressbar"
+                    accessibilityValue={{ min: 0, max: top, now: Math.min(week.bonus.rides, top) }}
+                  >
+                    <View style={[styles.bonusFill, { width: `${share * 100}%` }]} />
+                    {week.bonus.tiers.map((tier) => (
+                      <View
+                        key={tier.rides}
+                        style={[styles.bonusMark, { left: `${(tier.rides / top) * 100}%` }, tier.earned && styles.bonusMarkOn]}
+                      />
+                    ))}
+                  </View>
+                );
+              })()}
+              {week.bonus.tiers.map((tier) => (
+                <Text key={tier.rides} style={[styles.cardBody, tier.earned && styles.bonusTierOn]}>
+                  {tier.earned ? "✓ " : ""}
+                  {t(S.money.bonusTier, { rides: tier.rides, amount: xaf(tier.xaf) })}
+                </Text>
+              ))}
+              {week.bonus.earnedXaf > 0 ? (
+                <Text style={styles.cardBody}>{t(S.money.bonusEarned, { amount: xaf(week.bonus.earnedXaf) })}</Text>
+              ) : null}
+            </View>
+          ) : null}
+
           {balance ? (
             <View style={styles.card}>
               <Text style={styles.label}>{t(S.money.holding)}</Text>
@@ -298,9 +365,32 @@ const styles = StyleSheet.create({
     marginTop: space.md,
     ...cardShadow,
   },
+  /* The good-week version: tinted, because it is the number worth noticing. */
+  vsCard: { backgroundColor: c.actionTint, borderColor: c.actionTint },
   cardTitle: { ...type.body, color: c.ink },
   cardBody: { ...type.secondary, color: c.muted },
   cardFigure: { ...type.bodyPlain, color: c.inkSoft, marginTop: space.sm },
+
+  bonusHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", gap: space.sm },
+  bonusTrack: {
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: c.fill,
+    marginVertical: space.sm,
+    overflow: "visible",
+  },
+  bonusFill: { height: 10, borderRadius: 5, backgroundColor: c.action },
+  bonusMark: {
+    position: "absolute",
+    top: -3,
+    width: 4,
+    height: 16,
+    marginLeft: -2,
+    borderRadius: 2,
+    backgroundColor: c.muted,
+  },
+  bonusMarkOn: { backgroundColor: c.action },
+  bonusTierOn: { color: c.actionText },
 
   label: { ...type.label, color: c.muted },
   balance: { ...type.fareSmall, color: c.ink },

@@ -8,7 +8,7 @@
  *   ACCEPTED     I AM HERE       he has reached her
  *   ARRIVED      the PIN gate    she reads four digits, he types them
  *   IN_PROGRESS  FINISH RIDE     he has dropped her
- *   COMPLETED    the fare, and how it is being paid
+ *   COMPLETED    the fare, and whether it has actually been paid
  *
  * The PIN is the whole safety design and it only works in this direction: the
  * rider holds it, the driver asks for it. He never sees it, which is why
@@ -19,7 +19,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Linking,
   Pressable,
@@ -29,6 +28,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { Alert } from "@/ui/alert";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as Location from "expo-location";
@@ -41,11 +41,20 @@ import { S } from "@/content/strings";
 import { Face, useTripFace } from "@/ui/trip-face";
 import { useT, type Phrase } from "@/ui/i18n";
 import { keyboardBehavior, useScrollPastKeyboard } from "@/ui/keyboard";
+import { MapPanel } from "@/ui/map";
+import { useLivePosition } from "@/ui/position";
+import { useTripRoute } from "@/ui/use-trip-route";
 
 const c = palette("light");
 
 /** How often his position goes up while he is carrying someone. */
 const POSITION_INTERVAL_MS = 10_000;
+
+/** The least time between two positions sent because he moved. */
+const PUSH_AT_MOST_EVERY_MS = 3000;
+
+/** His map: enough to see the junction ahead, not so much that the buttons scroll away. */
+const MAP_HEIGHT = 220;
 
 const PAYMENT_LABEL: Record<PaymentMethod, Phrase> = {
   CASH: S.job.paysCash,
@@ -64,8 +73,26 @@ function errorFor(err: unknown): Phrase {
     // "bad_state" for a long time, so the message never once appeared.
     case "wrong_state":
       return S.job.movedOn;
+    case "already_paid":
+      return S.job.alreadyPaid;
     default:
       return S.driver.didNotWorkTryAgain;
+  }
+}
+
+/** What he is told once the ride is over, by where the money stands. */
+function doneLine(trip: TripDetail): Phrase {
+  switch (trip.fare.state) {
+    case "CASH":
+      return S.job.takeCash;
+    case "WAITING":
+      return S.job.payWaiting;
+    case "FAILED":
+      return S.job.payFailed;
+    case "PAID_IN_CASH":
+      return S.job.paidInCash;
+    default:
+      return S.job.paidByPhone;
   }
 }
 
@@ -90,7 +117,7 @@ export default function Trip() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const t = useT();
-  const { cancelledTripId, acknowledgeCancellation } = useDriverRealtime();
+  const { cancelledTripId, acknowledgeCancellation, completedTripId, fareNews } = useDriverRealtime();
   // The PIN gate puts a keypad over the bottom half of this screen.
   const scroll = useScrollPastKeyboard();
 
@@ -119,6 +146,24 @@ export default function Trip() {
     void load();
   }, [load]);
 
+  // Her phone paid, or did not: read the trip again.
+  useEffect(() => {
+    if (id && fareNews?.tripId === id) void load();
+  }, [fareNews, id, load]);
+
+  /**
+   * While her prompt is out, look every few seconds.
+   *
+   * He is standing at the kerb deciding whether to let her walk away. The
+   * socket usually says first; this is for when it does not.
+   */
+  const fareWaiting = trip?.status === "COMPLETED" && trip.fare.state === "WAITING";
+  useEffect(() => {
+    if (!fareWaiting) return;
+    const every = setInterval(() => void load(), 5_000);
+    return () => clearInterval(every);
+  }, [fareWaiting, load]);
+
   /**
    * She cancelled.
    *
@@ -132,6 +177,16 @@ export default function Trip() {
       { text: t(S.job.ok), onPress: () => router.replace("/(driver)") },
     ]);
   }, [cancelledTripId, id, acknowledgeCancellation, router]);
+
+  /**
+   * Somebody else finished this ride — ops from the console, after he rang to
+   * say his screen had frozen, or the server because it ran for hours. Show it
+   * as finished, with the money line, rather than a FINISH button that will be
+   * refused.
+   */
+  useEffect(() => {
+    if (id && completedTripId === id) void load();
+  }, [completedTripId, id, load]);
 
   /**
    * His position, while it matters.
@@ -167,6 +222,32 @@ export default function Trip() {
     };
   }, [live]);
 
+  /**
+   * And the moment he moves.
+   *
+   * The ten-second tick alone made the taxi jump on her map, and a stationary
+   * one look frozen. His phone is followed while the ride is live: that draws
+   * his own dot on the map below, and each new position goes up straight away —
+   * no more than one every few seconds. The tick above stays as the heartbeat
+   * for a driver standing still at the pickup.
+   */
+  const mine = useLivePosition(live);
+  const lastPush = useRef(0);
+  useEffect(() => {
+    if (!live || !mine) return;
+    const now = Date.now();
+    if (now - lastPush.current < PUSH_AT_MOST_EVERY_MS) return;
+    lastPush.current = now;
+    pushPosition(mine.lat, mine.lng);
+  }, [live, mine]);
+
+  /** His road: to her pickup, then to where she is going. Drawn, and in minutes. */
+  const route = useTripRoute(
+    live && id ? () => trips.route(id) : null,
+    status ?? "",
+    mine ? `${mine.lat},${mine.lng}` : "",
+  );
+
   async function step(fn: () => Promise<unknown>) {
     setBusy(true);
     setError(null);
@@ -198,6 +279,31 @@ export default function Trip() {
     } finally {
       setBusy(false);
     }
+  }
+
+  /** She paid him at the kerb instead. Recorded, so it counts in his earnings. */
+  async function tookCash() {
+    if (!id) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { fare } = await trips.paidCash(id);
+      setTrip((current) => (current ? { ...current, fare } : current));
+    } catch (err) {
+      setError(errorFor(err));
+      if (err instanceof ApiError && err.code === "already_paid") await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function callHer() {
+    const phone = trip?.rider?.phone;
+    if (!phone) {
+      setError(S.job.noNumber);
+      return;
+    }
+    void Linking.openURL(`tel:${phone}`);
   }
 
   function confirmCancel() {
@@ -251,13 +357,37 @@ export default function Trip() {
         keyboardShouldPersistTaps="handled"
       >
         <Text style={styles.stage}>{t(stageLine(trip.status))}</Text>
+        {route && trip.status === "ACCEPTED" && route.leg === "to_pickup" ? (
+          <Text style={styles.minutes}>{t(S.job.minToHer, { n: route.minutes })}</Text>
+        ) : null}
+        {route && trip.status === "IN_PROGRESS" && route.leg === "to_drop" ? (
+          <Text style={styles.minutes}>{t(S.job.minToDrop, { n: route.minutes })}</Text>
+        ) : null}
+
+        {/*
+          Where he is and where he is heading: her pickup until she is in the
+          car, then where she is going. Gone once the ride is over.
+        */}
+        {live ? (
+          <View style={styles.mapCard}>
+            <MapPanel
+              height={MAP_HEIGHT}
+              here={mine}
+              destination={trip.status === "IN_PROGRESS" ? trip.drop : trip.pickup}
+              route={route?.line}
+            />
+          </View>
+        ) : null}
 
         <View style={styles.fareCard}>
           <View style={styles.fareRow}>
-            <Text style={styles.fare}>{xaf(trip.priceXaf)}</Text>
+            <Text style={styles.fare}>{xaf(trip.priceXaf + (trip.discountXaf ?? 0))}</Text>
             <Text style={styles.fareUnit}>FCFA</Text>
           </View>
           <Text style={styles.payment}>{t(PAYMENT_LABEL[trip.paymentMethod])}</Text>
+          {trip.discountXaf ? (
+            <Text style={styles.payment}>{t(S.job.fromFako, { n: xaf(trip.discountXaf) })}</Text>
+          ) : null}
         </View>
 
         {trip.rider && (trip.status === "ACCEPTED" || trip.status === "ARRIVED") ? (
@@ -276,6 +406,14 @@ export default function Trip() {
 
         <View style={styles.legs}>
           <Leg label={t(S.job.pickUp)} place={trip.pickupLabel} zone={trip.from.name} />
+          {/* Until she is in the car, where at the pickup she said she is. */}
+          {trip.pickupNote && trip.status !== "IN_PROGRESS" && trip.status !== "COMPLETED" ? (
+            <Text style={styles.herNote}>{t(S.job.herNote, { note: trip.pickupNote })}</Text>
+          ) : null}
+          {/* Her stops on the way, in the order she will ask for them. */}
+          {(trip.stops ?? []).map((s, i) => (
+            <Leg key={`${s.lat},${s.lng},${i}`} label={t(S.job.stopN, { n: i + 1 })} place={s.label} zone={s.label} />
+          ))}
           <Leg label={t(S.job.drop)} place={trip.dropLabel} zone={trip.to.name} />
         </View>
 
@@ -311,22 +449,46 @@ export default function Trip() {
 
         {done ? (
           <View style={styles.doneBlock}>
-            <Text style={styles.doneText}>
-              {t(trip.paymentMethod === "CASH" ? S.job.takeCash : S.job.paidByPhone)}
-            </Text>
-            <Primary label={t(S.job.done)} busy={false} onPress={() => router.replace("/(driver)")} />
+            <Text style={styles.doneText}>{t(doneLine(trip))}</Text>
+            {trip.fare.state === "WAITING" ? <Text style={styles.doneWhy}>{t(S.job.payWaitingWhy)}</Text> : null}
+            {trip.fare.state === "FAILED" ? (
+              <>
+                <Text style={styles.doneWhy}>{t(S.job.payFailedWhy, { amount: xaf(trip.priceXaf) })}</Text>
+                <Primary label={t(S.job.tookCash)} busy={busy} onPress={() => void tookCash()} />
+                {/* She walked off without paying: he is not kept on this screen. */}
+                <Pressable onPress={() => router.replace("/(driver)")} accessibilityRole="button" style={styles.minor}>
+                  <Text style={styles.minorLabel}>{t(S.job.notPaidLeave)}</Text>
+                </Pressable>
+              </>
+            ) : (
+              <Primary label={t(S.job.done)} busy={false} onPress={() => router.replace("/(driver)")} />
+            )}
           </View>
         ) : null}
 
         {!done ? (
           <>
+            {/*
+              There was a "Call her" here. It opened the dialler with no number
+              in it, because a driver is never sent a rider's number — the API
+              withholds it on purpose and a test holds it to that. She has his,
+              and can ring him; a button that cannot work is worse than none.
+            */}
+            {/*
+              And no "Drop this ride" once she is in the car. The server has
+              always refused it from that point; the button stayed, and pressing
+              it produced an error halfway up the hill.
+            */}
             <View style={styles.minorActions}>
-              <Pressable onPress={() => void Linking.openURL("tel:")} accessibilityRole="button" style={styles.minor}>
+              {/* This dialled an empty number: the API never sent hers. */}
+              <Pressable onPress={callHer} accessibilityRole="button" style={styles.minor}>
                 <Text style={styles.minorLabel}>{t(S.job.callHer)}</Text>
               </Pressable>
+              {status === "IN_PROGRESS" ? null : (
               <Pressable onPress={confirmCancel} accessibilityRole="button" style={styles.minor}>
                 <Text style={[styles.minorLabel, styles.minorDanger]}>{t(S.job.dropRide)}</Text>
               </Pressable>
+              )}
             </View>
 
             <Pressable
@@ -397,6 +559,9 @@ const styles = StyleSheet.create({
   page: { paddingHorizontal: space.lg, gap: space.md },
 
   stage: { ...type.title, color: c.ink },
+  minutes: { ...type.bodyStrong, color: c.inkSoft },
+
+  mapCard: { borderRadius: radius.md, overflow: "hidden", borderWidth: 1, borderColor: c.line },
 
   fareCard: {
     backgroundColor: c.card,
@@ -419,6 +584,14 @@ const styles = StyleSheet.create({
   leg: { gap: 2 },
   legLabel: { ...type.label, color: c.muted },
   legPlace: { ...type.body, color: c.ink },
+  herNote: {
+    ...type.body,
+    color: c.ink,
+    fontStyle: "italic",
+    padding: space.md,
+    borderRadius: radius.md,
+    backgroundColor: c.amberTint,
+  },
   legZone: { ...type.secondary, color: c.muted },
 
   helmet: { ...type.secondary, color: c.hill },
@@ -448,6 +621,7 @@ const styles = StyleSheet.create({
 
   doneBlock: { gap: space.md },
   doneText: { ...type.bodyPlain, color: c.inkSoft },
+  doneWhy: { ...type.secondary, color: c.muted },
 
   minorActions: { flexDirection: "row", gap: space.md, marginTop: space.sm },
   minor: { flex: 1, minHeight: touch.min, alignItems: "center", justifyContent: "center" },
