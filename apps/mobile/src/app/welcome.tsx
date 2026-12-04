@@ -17,13 +17,13 @@
  * where the driving went.
  */
 
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import Svg, { Circle, Path, Polygon, Rect } from "react-native-svg";
-import { ShieldCheckIcon } from "@/ui/icons";
+import { MapPinIcon, MoneyIcon, ShieldCheckIcon, WalletIcon } from "@/ui/icons";
 import { S } from "@/content/strings";
-import { useT } from "@/ui/i18n";
+import { setGuestLang, useLang, useT, type Lang } from "@/ui/i18n";
 import { Press, Rise } from "@/ui/motion";
 import { Mountain } from "@/ui/mountain";
 import { logoPalette, palette, radius, space, type } from "@/theme";
@@ -35,17 +35,36 @@ export default function Welcome() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const t = useT();
+  const lang = useLang();
 
   return (
     <View style={styles.flex}>
-      <View style={[styles.hero, { paddingTop: insets.top }]}>
+      <View style={[styles.hero, { paddingTop: insets.top + space.sm }]}>
+        {/*
+          The language, before anything else is read. A French speaker used to
+          meet an English app with no way to change it until after signing in.
+        */}
+        <View style={styles.langRow} accessibilityRole="radiogroup" accessibilityLabel={t(S.welcome.language)}>
+          {(["en", "fr"] as Lang[]).map((code) => (
+            <Pressable
+              key={code}
+              onPress={() => setGuestLang(code)}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: lang === code }}
+              style={[styles.lang, lang === code && styles.langOn]}
+            >
+              <Text style={[styles.langLabel, lang === code && styles.langLabelOn]}>
+                {code === "en" ? "English" : "Français"}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+
         <View style={styles.heroCentre}>
           <Badge />
           <View style={styles.words}>
             <Text style={styles.wordmark}>FakoRide</Text>
-            <Text style={styles.tagline}>
-              {t(S.welcome.tagline)}
-            </Text>
+            <Text style={styles.tagline}>{t(S.welcome.tagline)}</Text>
           </View>
         </View>
 
@@ -54,53 +73,71 @@ export default function Welcome() {
           rather than behind them: a ridge running through a 44pt wordmark
           would cost more contrast than it is worth.
         */}
-        <Mountain height={150} />
+        <Mountain height={110} />
       </View>
 
-      <Rise style={[styles.sheet, { paddingBottom: insets.bottom + space.xl }]}>
-        <View style={styles.assurance}>
-          <ShieldCheckIcon size={20} color={c.actionText} />
-          <Text style={styles.assuranceText}>{t(S.welcome.checked)}</Text>
-        </View>
-
-        <Press
-          onPress={() => router.push("/sign-in")}
-          accessibilityLabel={t(S.welcome.asRider)}
-          style={styles.primary}
-          pressedStyle={styles.primaryPressed}
+      <Rise style={styles.sheetWrap}>
+        <ScrollView
+          contentContainerStyle={[styles.sheet, { paddingBottom: insets.bottom + space.xl }]}
+          bounces={false}
         >
-          <Text style={styles.primaryLabel}>{t(S.welcome.asRider)}</Text>
-        </Press>
+          {/*
+            The three things a first-time rider wants settled before trusting a
+            stranger's car: what it costs, who is driving, how to pay. Answered
+            here, in a line each, before either button.
+          */}
+          <View style={styles.points}>
+            <Point icon={<MoneyIcon size={22} color={c.actionText} weight="fill" />} text={t(S.welcome.pointPrice)} />
+            <Point icon={<ShieldCheckIcon size={22} color={c.actionText} weight="fill" />} text={t(S.welcome.checked)} />
+            <Point icon={<WalletIcon size={22} color={c.actionText} weight="fill" />} text={t(S.welcome.pointPay)} />
+          </View>
 
-        <Press
-          onPress={() => router.push({ pathname: "/sign-in", params: { next: "apply" } })}
-          accessibilityLabel={t(S.welcome.asDriver)}
-          style={styles.secondary}
-          pressedStyle={styles.pressed}
-        >
-          <Text style={styles.secondaryLabel}>{t(S.welcome.asDriver)}</Text>
-        </Press>
+          <View style={styles.towns}>
+            <MapPinIcon size={16} color={c.muted} weight="fill" />
+            <Text style={styles.townsText}>{t(S.welcome.towns)}</Text>
+          </View>
 
-        <Text style={styles.terms}>
-          {t(S.welcome.agree)}{" "}
-          <Text
-            style={styles.link}
-            accessibilityRole="link"
-            onPress={() => router.push("/terms")}
+          <Press
+            onPress={() => router.push("/sign-in")}
+            accessibilityLabel={t(S.welcome.asRider)}
+            style={styles.primary}
+            pressedStyle={styles.primaryPressed}
           >
-            {t(S.welcome.terms)}
-          </Text>{" "}
-          {t(S.welcome.and)}{" "}
-          <Text
-            style={styles.link}
-            accessibilityRole="link"
-            onPress={() => router.push("/privacy")}
+            <Text style={styles.primaryLabel}>{t(S.welcome.asRider)}</Text>
+          </Press>
+
+          <Press
+            onPress={() => router.push({ pathname: "/sign-in", params: { next: "apply" } })}
+            accessibilityLabel={t(S.welcome.asDriver)}
+            style={styles.secondary}
+            pressedStyle={styles.pressed}
           >
-            {t(S.welcome.privacy)}
+            <Text style={styles.secondaryLabel}>{t(S.welcome.asDriver)}</Text>
+          </Press>
+
+          <Text style={styles.terms}>
+            {t(S.welcome.agree)}{" "}
+            <Text style={styles.link} accessibilityRole="link" onPress={() => router.push("/terms")}>
+              {t(S.welcome.terms)}
+            </Text>{" "}
+            {t(S.welcome.and)}{" "}
+            <Text style={styles.link} accessibilityRole="link" onPress={() => router.push("/privacy")}>
+              {t(S.welcome.privacy)}
+            </Text>
+            .
           </Text>
-          .
-        </Text>
+        </ScrollView>
       </Rise>
+    </View>
+  );
+}
+
+/** One reason to trust the app, with its icon in a soft round tile. */
+function Point({ icon, text }: { icon: React.ReactNode; text: string }) {
+  return (
+    <View style={styles.point}>
+      <View style={styles.pointIcon}>{icon}</View>
+      <Text style={styles.pointText}>{text}</Text>
     </View>
   );
 }
@@ -124,7 +161,7 @@ export default function Welcome() {
  */
 function Badge() {
   return (
-    <Svg viewBox="0 0 260 260" width={176} height={176} accessibilityLabel="FakoRide badge">
+    <Svg viewBox="0 0 260 260" width={132} height={132} accessibilityLabel="FakoRide badge">
       <Circle cx={130} cy={130} r={122} fill="none" stroke={logo.mint} strokeWidth={3} />
       <Circle cx={130} cy={130} r={110} fill="none" stroke={logo.mint} strokeWidth={1.2} />
       <Polygon points="42,152 90,96 112,118 138,44 164,118 186,96 218,152" fill={logo.mint} />
@@ -157,7 +194,19 @@ const styles = StyleSheet.create({
   // The hero holds two things now: the centred wordmark, and the ridge along
   // its bottom edge. The horizontal padding moved inward to the centred half
   // so the drawing can run the full width of the screen.
-  hero: { flexGrow: 1, justifyContent: "flex-end" },
+  hero: { flexGrow: 1, flexShrink: 1, justifyContent: "flex-end" },
+  langRow: {
+    flexDirection: "row",
+    alignSelf: "flex-end",
+    marginRight: space.lg,
+    padding: 3,
+    borderRadius: radius.chip,
+    backgroundColor: "rgba(255,255,255,0.14)",
+  },
+  lang: { minHeight: 36, paddingHorizontal: space.md, borderRadius: radius.chip, justifyContent: "center" },
+  langOn: { backgroundColor: c.paper },
+  langLabel: { ...type.secondaryStrong, color: c.onAction },
+  langLabelOn: { color: c.actionText },
   heroCentre: {
     flex: 1,
     alignItems: "center",
@@ -166,19 +215,33 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.xxl,
   },
   words: { alignItems: "center", gap: space.md },
-  wordmark: { ...type.title, fontSize: 44, lineHeight: 52, letterSpacing: -0.5, color: c.onAction },
+  wordmark: { ...type.title, fontSize: 40, lineHeight: 48, letterSpacing: -0.5, color: c.onAction },
   tagline: { ...type.body, fontSize: 17, lineHeight: 26, color: c.onActionSoft, textAlign: "center" },
 
-  sheet: {
+  sheetWrap: {
     backgroundColor: c.paper,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
+    flexShrink: 0,
+  },
+  sheet: {
     paddingHorizontal: space.xl,
-    paddingTop: space.xxl,
+    paddingTop: space.xl,
     gap: space.md,
   },
-  assurance: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingBottom: space.xs },
-  assuranceText: { ...type.secondaryStrong, fontSize: 14, color: c.actionText, flexShrink: 1 },
+  points: { gap: space.md, paddingBottom: space.xs },
+  point: { flexDirection: "row", alignItems: "center", gap: space.md },
+  pointIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: c.actionTint,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pointText: { ...type.body, color: c.ink, flexShrink: 1 },
+  towns: { flexDirection: "row", alignItems: "center", gap: space.xs, paddingBottom: space.xs },
+  townsText: { ...type.secondary, color: c.muted, flexShrink: 1 },
 
   primary: {
     minHeight: 56,

@@ -19,8 +19,8 @@ const p = (en: string, fr: string): Phrase => ({ en, fr });
 export const S = {
   welcome: {
     tagline: p(
-      "Taxi rides across Buea at a fixed price. You see the fare before you book.",
-      "Des courses en taxi à travers Buea à prix fixe. Vous voyez le tarif avant de réserver.",
+      "Taxi rides across Fako at a fixed price. You see the fare before you book.",
+      "Des courses en taxi dans tout le Fako, à prix fixe. Vous voyez le tarif avant de réserver.",
     ),
     checked: p(
       "Every driver is checked before they drive",
@@ -130,6 +130,13 @@ export const S = {
   },
 
   home: {
+    home: p("Home", "Domicile"),
+    work: p("Work", "Travail"),
+    tapToSet: p("Add", "Ajouter"),
+    rideTo: p("Ride to {place}", "Aller à {place}"),
+    addPlace: p("Set your {place} address", "Définir l'adresse {place}"),
+    holdToChange: p("Hold to change it", "Maintenez pour la modifier"),
+    nearestMin: p("{n} min", "{n} min"),
     where: p("Where are you going?", "Où allez-vous ?"),
     search: p("Search for a place", "Chercher un lieu"),
     noMatch: p("No place here matches", "Aucun lieu ne correspond à"),
@@ -187,6 +194,11 @@ export const S = {
     titleDrop: p("Where are you going?", "Où allez-vous ?"),
     titlePickup: p("Where should the taxi pick you up?", "Où le taxi doit-il vous prendre ?"),
     titleStop: p("Where do you stop on the way?", "Où vous arrêtez-vous en chemin ?"),
+    titleHome: p("Where is home?", "Où habitez-vous ?"),
+    titleWork: p("Where do you work?", "Où travaillez-vous ?"),
+    saveHome: p("Save as Home", "Enregistrer comme Domicile"),
+    saveWork: p("Save as Work", "Enregistrer comme Travail"),
+    couldNotSave: p("That did not save. Try again.", "L'enregistrement a échoué. Réessayez."),
     stopHere: p("Stop here", "S'arrêter ici"),
     hint: p(
       "Move the map until the pin is on the spot.",
@@ -210,6 +222,11 @@ export const S = {
   },
 
   account: {
+    savedPlaces: p("Saved places", "Lieux enregistrés"),
+    notSet: p("Not set", "Non défini"),
+    setPlace: p("Set", "Définir"),
+    changePlace: p("Change", "Modifier"),
+    removePlace: p("Remove", "Retirer"),
     title: p("Your account", "Votre compte"),
     addPhoto: p("Add your photo", "Ajoutez votre photo"),
     changePhoto: p("Change your photo", "Changez votre photo"),
@@ -329,6 +346,17 @@ export const S = {
   },
 
   confirm: {
+    forSomeoneElse: p("This ride is for someone else", "Cette course est pour quelqu'un d'autre"),
+    forSomeoneElseWhy: p(
+      "The driver will look for them and call them. You pay and follow the ride.",
+      "Le chauffeur cherchera cette personne et l'appellera. Vous payez et suivez la course.",
+    ),
+    passengerName: p("Their name", "Son nom"),
+    passengerPhone: p("Their phone number", "Son numéro de téléphone"),
+    badPassengerPhone: p(
+      "That phone number does not look right. Check it and try again.",
+      "Ce numéro ne semble pas correct. Vérifiez-le et réessayez.",
+    ),
     back: p("Back", "Retour"),
     findingYou: p("Finding you…", "Localisation en cours…"),
     yourFare: p("Your fare", "Votre tarif"),
@@ -553,6 +581,9 @@ export const S = {
     pickUp: p("PICK UP", "PRISE EN CHARGE"),
     drop: p("DROP", "DÉPOSE"),
     herNote: p("She says: “{note}”", "Elle précise : « {note} »"),
+    forPassenger: p("For {name} — booked by someone else", "Pour {name} — réservé par une autre personne"),
+    bookedBy: p("Booked by {name}. Call to find them.", "Réservé par {name}. Appelez pour la trouver."),
+    bookedForThem: p("Booked for them by someone else. Call to find them.", "Réservé par une autre personne. Appelez pour la trouver."),
     stopN: p("STOP {n}", "ARRÊT {n}"),
     fromFako: p(
       "Your fare. {n} FCFA of it is the rider's discount, which Fako pays you.",
@@ -750,6 +781,7 @@ export const S = {
   },
 
   trip: {
+    forPassenger: p("For {name} — the driver will call them", "Pour {name} — le chauffeur l'appellera"),
     /* The line in the pill over the map. */
     looking: p("Looking for a taxi", "Recherche d'un taxi"),
     coming: p("Your taxi is on the way", "Votre taxi arrive"),

@@ -346,7 +346,8 @@ export default function Trip() {
   }
 
   function callHer() {
-    const phone = trip?.rider?.phone;
+    // Booked for somebody else: he calls the person he is collecting.
+    const phone = trip?.passenger?.phone ?? trip?.rider?.phone;
     if (!phone) {
       setError(S.job.noNumber);
       return;
@@ -453,10 +454,19 @@ export default function Trip() {
             <Face uri={riderFace} name={trip.rider.firstName} size={52} />
             <View style={styles.riderWords}>
               <Text style={styles.riderName}>
-                {trip.rider.firstName
-                  ? t(S.job.pickingUp, { name: trip.rider.firstName })
-                  : t(S.job.pickingUpRider)}
+                {trip.passenger
+                  ? t(S.job.pickingUp, { name: trip.passenger.name })
+                  : trip.rider.firstName
+                    ? t(S.job.pickingUp, { name: trip.rider.firstName })
+                    : t(S.job.pickingUpRider)}
               </Text>
+              {trip.passenger ? (
+                <Text style={styles.riderHint}>
+                  {trip.rider.firstName
+                    ? t(S.job.bookedBy, { name: trip.rider.firstName })
+                    : t(S.job.bookedForThem)}
+                </Text>
+              ) : null}
               {riderFace ? <Text style={styles.riderHint}>{t(S.job.lookFor)}</Text> : null}
             </View>
           </View>

@@ -62,6 +62,7 @@ export function accountRouter(): Router {
             select: { category: true, message: true, status: true, createdAt: true, response: true, answeredAt: true, tripId: true },
           },
           sosAlerts: { orderBy: { raisedAt: "desc" }, select: { tripId: true, lat: true, lng: true, note: true, raisedAt: true, status: true } },
+          savedPlaces: { select: { kind: true, label: true, lat: true, lng: true } },
           supportThread: {
             select: {
               messages: { orderBy: { createdAt: "asc" }, select: { fromUs: true, body: true, tripId: true, createdAt: true } },
@@ -122,6 +123,7 @@ export function accountRouter(): Router {
         complaints: user.complaints,
         emergencyAlerts: user.sosAlerts,
         supportChat: user.supportThread?.messages ?? [],
+        savedPlaces: user.savedPlaces,
         driver: d
           ? {
               status: d.status,
@@ -213,6 +215,10 @@ export async function deleteAccount(userId: string): Promise<void> {
     // Her words to the desk are hers; nothing else points at them.
     prisma.supportMessage.deleteMany({ where: { threadId: userId } }),
     prisma.supportThread.deleteMany({ where: { userId } }),
+    // Where she lives and works.
+    prisma.savedPlace.deleteMany({ where: { userId } }),
+    // Somebody else's name and number, from rides she booked for them.
+    prisma.trip.updateMany({ where: { riderId: userId }, data: { passengerName: null, passengerPhone: null } }),
     prisma.user.update({
       where: { id: userId },
       data: {

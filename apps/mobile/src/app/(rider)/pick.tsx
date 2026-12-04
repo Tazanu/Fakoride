@@ -20,7 +20,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { CaretLeftIcon, CrosshairIcon, MapPinIcon } from "@/ui/icons";
 import { ApiError } from "@/api/client";
-import { fares, geo, type Resolved } from "@/api/rider";
+import { fares, geo, places, type PlaceKind, type Resolved } from "@/api/rider";
 import { MapButton } from "@/ui/map";
 import { BUEA, type LatLng } from "@/ui/map-frame";
 import { MapPicker } from "@/ui/map-picker";
@@ -42,8 +42,10 @@ export default function PickOnMap() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const t = useT();
-  const { mode, startLat, startLng, fromLat, fromLng, fromName } = useLocalSearchParams<{
-    mode: "drop" | "pickup" | "stop";
+  const { mode, kind, startLat, startLng, fromLat, fromLng, fromName } = useLocalSearchParams<{
+    mode: "drop" | "pickup" | "stop" | "save";
+    /** With mode=save: which shortcut this sets. */
+    kind?: PlaceKind;
     startLat?: string;
     startLng?: string;
     fromLat?: string;
@@ -53,6 +55,9 @@ export default function PickOnMap() {
   const forPickup = mode === "pickup";
   /** A stop on the way: added to the booking's list, then back to confirm. */
   const forStop = mode === "stop";
+  /** Setting Home or Work: saved to the account, then back to the home screen. */
+  const forSave = mode === "save" && (kind === "HOME" || kind === "WORK");
+  const [saving, setSaving] = useState(false);
 
   const start: LatLng =
     startLat && startLng ? { lat: Number(startLat), lng: Number(startLng) } : BUEA;
@@ -93,7 +98,7 @@ export default function PickOnMap() {
   const toZone = place?.inArea ? place.zone.code : null;
   useEffect(() => {
     setPrice(null);
-    if (forPickup || forStop || !toZone || !fromLat || !fromLng) return;
+    if (forPickup || forStop || forSave || !toZone || !fromLat || !fromLng) return;
     let alive = true;
     void fares
       .quote({ fromLat: Number(fromLat), fromLng: Number(fromLng), toZone })
@@ -113,8 +118,20 @@ export default function PickOnMap() {
 
   const ready = !resolving && !!place?.inArea && !!label;
 
-  function choose() {
+  async function choose() {
     if (!place || !label || !ready) return;
+    if (forSave && kind) {
+      setSaving(true);
+      try {
+        await places.set(kind, centre.lat, centre.lng);
+        router.back();
+      } catch (err) {
+        setProblem(err instanceof ApiError && err.offline ? S.pick.offline : S.pick.couldNotSave);
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
     if (forPickup) {
       setPickedPickup({ lat: centre.lat, lng: centre.lng, label, zone: place.zone });
       router.back();
@@ -184,7 +201,7 @@ export default function PickOnMap() {
       </View>
 
       <View style={[styles.sheet, { paddingBottom: insets.bottom + space.lg }]}>
-        <Text style={styles.title}>{t(forPickup ? S.pick.titlePickup : forStop ? S.pick.titleStop : S.pick.titleDrop)}</Text>
+        <Text style={styles.title}>{t(forSave ? (kind === "WORK" ? S.pick.titleWork : S.pick.titleHome) : forPickup ? S.pick.titlePickup : forStop ? S.pick.titleStop : S.pick.titleDrop)}</Text>
         <Text style={styles.hint}>{t(S.pick.hint)}</Text>
 
         <View style={styles.placeRow}>
@@ -208,13 +225,13 @@ export default function PickOnMap() {
         </View>
 
         <Pressable
-          onPress={choose}
-          disabled={!ready}
+          onPress={() => void choose()}
+          disabled={!ready || saving}
           accessibilityRole="button"
           accessibilityState={{ disabled: !ready }}
           style={({ pressed }) => [styles.cta, pressed && styles.ctaPressed, !ready && styles.ctaOff]}
         >
-          <Text style={styles.ctaLabel}>{t(forPickup ? S.pick.pickMeHere : forStop ? S.pick.stopHere : S.pick.goHere)}</Text>
+          <Text style={styles.ctaLabel}>{t(forSave ? (kind === "WORK" ? S.pick.saveWork : S.pick.saveHome) : forPickup ? S.pick.pickMeHere : forStop ? S.pick.stopHere : S.pick.goHere)}</Text>
         </Pressable>
       </View>
     </View>

@@ -84,6 +84,8 @@ const verifySchema = z.object({
   code: z.string().regex(/^\d{6}$/, "The code is six digits."),
   name: z.string().trim().min(2).max(60).optional(),
   role: z.enum(["RIDER", "DRIVER"]).default("RIDER"),
+  /** Chosen on the welcome screen before there was an account to hold it. */
+  language: z.enum(["en", "fr"]).optional(),
 });
 
 export function authRouter(): Router {
@@ -163,7 +165,9 @@ export function authRouter(): Router {
 
       const user = await prisma.user.upsert({
         where: { phone },
-        create: { phone, name: body.name ?? null, role: body.role },
+        // A new account starts in the language picked on the welcome screen.
+        // An existing one keeps its own: changing it is the account screen's job.
+        create: { phone, name: body.name ?? null, role: body.role, ...(body.language ? { language: body.language } : {}) },
         update: body.name ? { name: body.name } : {},
         // The same columns /auth/me returns. Two endpoints answering with the
         // same `Me` shape is the whole point — a client that signs in and then

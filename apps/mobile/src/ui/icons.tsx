@@ -22,6 +22,7 @@
  */
 
 export { ArrowRightIcon } from "phosphor-react-native/src/icons/ArrowRight";
+export { BriefcaseIcon } from "phosphor-react-native/src/icons/Briefcase";
 export { CameraIcon } from "phosphor-react-native/src/icons/Camera";
 export { CarIcon } from "phosphor-react-native/src/icons/Car";
 export { CaretLeftIcon } from "phosphor-react-native/src/icons/CaretLeft";

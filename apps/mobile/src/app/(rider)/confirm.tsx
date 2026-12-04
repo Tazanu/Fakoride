@@ -84,6 +84,8 @@ function errorFor(err: unknown): Phrase {
       return S.confirm.motoNotHere;
     case "outside_service_area":
       return S.confirm.outsideArea;
+    case "bad_passenger_phone":
+      return S.confirm.badPassengerPhone;
     default:
       return S.confirm.didNotWork;
   }
@@ -116,6 +118,14 @@ export default function Confirm() {
 
   /** "Blue gate behind the church" — read by the driver before he accepts. */
   const [note, setNote] = useState("");
+  /**
+   * A ride for somebody else. The driver looks for, and calls, this person;
+   * she still pays and follows the ride from her phone.
+   */
+  const [forOther, setForOther] = useState(false);
+  const [otherName, setOtherName] = useState("");
+  const [otherPhone, setOtherPhone] = useState("");
+  const otherReady = !forOther || (otherName.trim().length >= 2 && otherPhone.replace(/\D/g, "").length >= 8);
 
   /** Stops on the way, chosen on the map, in order — priced into the fare. */
   const pickedStops = usePickedStops();
@@ -229,6 +239,7 @@ export default function Confirm() {
         // junction"); otherwise the server names it, as before.
         ...(manual ? { pickupLabel: manual.label } : {}),
         ...(note.trim() ? { pickupNote: note.trim() } : {}),
+        ...(forOther ? { passenger: { name: otherName.trim(), phone: otherPhone.trim() } } : {}),
         toZone,
         // A drop-off chosen on the map is a point, not a zone's middle.
         ...(dropLat && dropLng
@@ -380,6 +391,49 @@ export default function Confirm() {
           returnKeyType="done"
         />
 
+        {/*
+          For somebody else: her mother at Great Soppo, a guest at the motor
+          park. Off by default; two fields when on.
+        */}
+        <Pressable
+          onPress={() => setForOther((v) => !v)}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: forOther }}
+          style={({ pressed }) => [styles.otherToggle, pressed && styles.pressedSoft]}
+        >
+          <View style={[styles.check, forOther && styles.checkOn]}>
+            {forOther ? <CheckIcon size={14} color={c.onAction} weight="bold" /> : null}
+          </View>
+          <View style={styles.otherWords}>
+            <Text style={styles.otherTitle}>{t(S.confirm.forSomeoneElse)}</Text>
+            <Text style={styles.otherWhy}>{t(S.confirm.forSomeoneElseWhy)}</Text>
+          </View>
+        </Pressable>
+        {forOther ? (
+          <View style={styles.otherFields}>
+            <TextInput
+              style={styles.noteInput}
+              value={otherName}
+              onChangeText={setOtherName}
+              placeholder={t(S.confirm.passengerName)}
+              placeholderTextColor={c.muted}
+              accessibilityLabel={t(S.confirm.passengerName)}
+              maxLength={60}
+              autoCapitalize="words"
+            />
+            <TextInput
+              style={styles.noteInput}
+              value={otherPhone}
+              onChangeText={setOtherPhone}
+              placeholder={t(S.confirm.passengerPhone)}
+              placeholderTextColor={c.muted}
+              accessibilityLabel={t(S.confirm.passengerPhone)}
+              keyboardType="phone-pad"
+              maxLength={20}
+            />
+          </View>
+        ) : null}
+
         {/* The one dark surface in the app. */}
         <View style={styles.fareCard}>
           {price === null ? (
@@ -502,13 +556,13 @@ export default function Confirm() {
 
         <Pressable
           onPress={book}
-          disabled={busy || price === null}
+          disabled={busy || price === null || !otherReady}
           accessibilityRole="button"
           accessibilityLabel={t(vehicle === "MOTO" ? S.confirm.findMoto : S.confirm.findTaxi)}
           style={({ pressed }) => [
             styles.cta,
             pressed && styles.ctaPressed,
-            (busy || price === null) && styles.ctaOff,
+            (busy || price === null || !otherReady) && styles.ctaOff,
           ]}
         >
           {busy ? <ActivityIndicator color={c.onAction} /> : <Text style={styles.ctaLabel}>{t(vehicle === "MOTO" ? S.confirm.findMoto : S.confirm.findTaxi)}</Text>}
@@ -579,6 +633,29 @@ const styles = StyleSheet.create({
   promiseText: { ...type.secondaryStrong, color: c.onActionSoft, flexShrink: 1 },
 
   sectionLabel: { ...type.label, color: c.inkSoft, marginTop: space.lg, marginBottom: space.sm },
+  otherToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+    minHeight: touch.min,
+    marginTop: space.md,
+    paddingVertical: space.sm,
+  },
+  pressedSoft: { opacity: 0.7 },
+  check: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: c.controlEdge,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  checkOn: { backgroundColor: c.action, borderColor: c.action },
+  otherWords: { flexShrink: 1, gap: 2 },
+  otherTitle: { ...type.bodyStrong, color: c.ink },
+  otherWhy: { ...type.secondary, color: c.muted },
+  otherFields: { gap: space.sm, marginTop: space.xs },
   payRow: { flexDirection: "row", gap: space.sm },
   payTile: {
     flexGrow: 1,

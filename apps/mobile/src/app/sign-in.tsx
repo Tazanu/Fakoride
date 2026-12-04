@@ -42,7 +42,7 @@ import { auth } from "@/api/rider";
 import { useSession } from "@/session/SessionProvider";
 import { keyboardBehavior, useScrollPastKeyboard } from "@/ui/keyboard";
 import { S } from "@/content/strings";
-import { useT, type Phrase } from "@/ui/i18n";
+import { getGuestLang, useT, type Phrase } from "@/ui/i18n";
 import { palette, radius, space, touch, type } from "@/theme";
 
 const c = palette("light");
@@ -124,6 +124,8 @@ export default function SignIn() {
         phone,
         code,
         ...(name.trim() ? { name: name.trim() } : {}),
+        // What the welcome screen's switch said: a new account starts in it.
+        language: getGuestLang(),
       });
       await signIn(token, user);
       // "I drive a taxi" on the welcome screen sends next=apply. Everybody else

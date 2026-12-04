@@ -30,6 +30,7 @@ import { invites } from "@/api/rider";
 import { S } from "@/content/strings";
 import { useT, type Phrase } from "@/ui/i18n";
 import { TrustedContacts } from "@/ui/trusted-contacts";
+import { SavedPlaces } from "@/ui/saved-places";
 import { uploadProfilePhoto } from "@/api/upload";
 import { useSession } from "@/session/SessionProvider";
 import { Press } from "@/ui/motion";
@@ -327,6 +328,9 @@ export default function Profile() {
         Who is told when Get help is pressed. Here, saved in advance, because
         the middle of an emergency is not when anybody can type a number.
       */}
+      {/* Home and Work: set, moved and forgotten here as well as on the home screen. */}
+      {!driver ? <SavedPlaces /> : null}
+
       <TrustedContacts />
 
       {/*

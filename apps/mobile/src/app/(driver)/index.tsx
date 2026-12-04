@@ -475,6 +475,12 @@ function OfferCard({
           </Text>
           <Text style={styles.wellAway}>· {away}</Text>
         </View>
+        {/* Booked for somebody else: the name he will be looking for. */}
+        {offer.passengerName ? (
+          <Text style={styles.wellNote} numberOfLines={1}>
+            {t(S.job.forPassenger, { name: offer.passengerName })}
+          </Text>
+        ) : null}
         {/* Where at the pickup she is — read before he decides, not after. */}
         {offer.pickupNote ? (
           <Text style={styles.wellNote} numberOfLines={2}>

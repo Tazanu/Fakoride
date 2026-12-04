@@ -189,6 +189,7 @@ model User {
   invitedAt     DateTime?
   rideCredits   RideCredit[]
   supportThread SupportThread?
+  savedPlaces   SavedPlace[]
 
   @@index([role])
 }
@@ -324,6 +325,10 @@ model Trip {
   /// What the rider typed to be found — "blue gate behind the church". The
   /// label names the landmark; this says where at it she is standing.
   pickupNote  String?
+  /// A ride booked for somebody else: who the driver is picking up, and the
+  /// number he calls to find them. Null when the rider is the passenger.
+  passengerName  String?
+  passengerPhone String?
   dropLat     Float?
   dropLng     Float?
   dropLabel   String
@@ -678,6 +683,28 @@ model RideCredit {
   createdAt  DateTime  @default(now())
 
   @@index([userId, usedAt])
+}
+
+/// Home and Work: the two places a rider goes most, one tap from her home
+/// screen. One of each per account.
+enum PlaceKind {
+  HOME
+  WORK
+}
+
+model SavedPlace {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      PlaceKind
+  /// What she sees on the shortcut: "Near Malingo Junction".
+  label     String
+  lat       Float
+  lng       Float
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@unique([userId, kind])
 }
 
 /// One conversation per person with the support desk. Created by her first

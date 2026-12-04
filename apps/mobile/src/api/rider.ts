@@ -247,6 +247,24 @@ export const fares = {
 
 // --- how busy it is ---------------------------------------------------------
 
+// --- Home and Work -----------------------------------------------------------
+
+export type PlaceKind = "HOME" | "WORK";
+export type SavedPlace = {
+  kind: PlaceKind;
+  label: string;
+  lat: number;
+  lng: number;
+  zone: { code: string; name: string };
+};
+
+export const places = {
+  mine: () => api.get<{ places: SavedPlace[] }>("/me/places"),
+  set: (kind: PlaceKind, lat: number, lng: number) =>
+    api.put<{ place: SavedPlace }>(`/me/places/${kind}`, { lat, lng }),
+  remove: (kind: PlaceKind) => api.delete<{ ok: true }>(`/me/places/${kind}`),
+};
+
 export const demand = {
   /** A count of taxis near a point, never their positions. */
   nearby: (lat: number, lng: number) =>
@@ -282,6 +300,8 @@ export type TripDetail = {
   /** Where those places are, for the map. Labels are for people. */
   pickup: { lat: number; lng: number };
   drop: { lat: number; lng: number };
+  /** Set when she booked it for somebody else. */
+  passenger?: { name: string; phone: string | null } | null;
   /** Stops on the way, in order. Empty for a ride straight there. */
   stops?: { lat: number; lng: number; label: string; zone: string }[];
   /**
@@ -333,6 +353,8 @@ export type BookRequest = {
   stops?: { lat: number; lng: number; label?: string }[];
   needsHelmet?: boolean;
   womanDriverOnly?: boolean;
+  /** A ride for somebody else: who the driver collects and calls. */
+  passenger?: { name: string; phone: string };
 };
 
 export const trips = {

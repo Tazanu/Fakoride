@@ -58,7 +58,7 @@ export const auth = {
       { anonymous: true },
     ),
 
-  verifyCode: (params: { phone: string; code: string; name?: string }) =>
+  verifyCode: (params: { phone: string; code: string; name?: string; language?: "en" | "fr" }) =>
     api.post<{ token: string; user: Me }>(
       "/auth/otp/verify",
       // RIDER is the starting role for a new account and is ignored for one

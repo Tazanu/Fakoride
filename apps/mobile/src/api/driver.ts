@@ -114,6 +114,8 @@ export type TripOffer = {
   pickupLabel: string;
   /** Where at the pickup she is, if she said — "blue gate behind the church". */
   pickupNote: string | null;
+  /** Who he is collecting, when it is not the person who booked. First name. */
+  passengerName?: string | null;
   dropLabel: string;
   /** Stops on the way. A longer job than its two ends suggest. */
   stopCount?: number;
@@ -144,6 +146,8 @@ export type TripDetail = {
   drop: { lat: number; lng: number };
   /** Where at the pickup she is, if she said. */
   pickupNote: string | null;
+  /** A ride booked for somebody else: look for, and call, this person. */
+  passenger?: { name: string; phone: string | null } | null;
   /** Stops on the way, in order. */
   stops?: { lat: number; lng: number; label: string; zone: string }[];
   /** Never present for a driver. He types what the rider reads out. */

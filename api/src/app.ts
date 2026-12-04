@@ -22,6 +22,7 @@ import { driverPaymentsRouter, paymentsWebhookRouter } from "./modules/payments/
 import { publicPagesRouter } from "./modules/public-pages";
 import { invitesRouter } from "./modules/promos";
 import { adminSupportRouter, supportRouter } from "./modules/support";
+import { placesRouter } from "./modules/places";
 
 export function createApp(): express.Express {
   const app = express();
@@ -60,6 +61,8 @@ export function createApp(): express.Express {
   app.use("/me/invite", invitesRouter());
   // Not /support: that is the public help page anybody can open.
   app.use("/me/support", supportRouter());
+  // Home and Work, one tap from the home screen.
+  app.use("/me/places", placesRouter());
   // A copy of your data, and deleting your account.
   app.use("/me", accountRouter());
   app.use("/me", profileRouter());

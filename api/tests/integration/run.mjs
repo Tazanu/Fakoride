@@ -47,6 +47,7 @@ const SUITES = [
   "10-promotions.mjs",
   "11-support.mjs",
   "12-rider-position.mjs",
+  "13-places-and-passengers.mjs",
 ];
 
 /** Each run's own database. The prefix is what the drop below checks for. */

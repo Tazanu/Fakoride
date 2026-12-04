@@ -49,6 +49,7 @@ import { roadRoute } from "./routing";
 import { driverPosition } from "../lib/presence";
 import { NO_DISCOUNT, riderDiscount, settlePromotions } from "./promos";
 import { awardWeeklyBonuses } from "./bonuses";
+import { BadPhoneError, normalisePhone } from "../lib/phone";
 import { SHARE_WHILE, forgetRiderPosition, riderPosition, shareRiderPosition } from "./rider-position";
 
 /** Long enough for "the blue gate behind the Presbyterian church", short enough to read at a glance. */
@@ -78,6 +79,19 @@ const createSchema = z.object({
    */
   needsHelmet: z.boolean().default(false),
   womanDriverOnly: z.boolean().default(false),
+  /**
+   * A ride for somebody else — her mother at Great Soppo, a guest at the
+   * motor park. The driver looks for them and calls them, not her. She pays
+   * and follows the ride as usual.
+   */
+  passenger: z
+    .object({
+      name: z.string().trim().min(2).max(60),
+      // Any length: a wrong number is answered by the phone check below with
+      // its own message, not as a generic bad request.
+      phone: z.string().trim().min(1).max(20),
+    })
+    .optional(),
 });
 
 /** A ride that is still happening, from the rider's side. */
@@ -238,6 +252,18 @@ export function tripsRouter(): Router {
     rateLimit(RULES.bookings),
     asyncHandler(async (req, res) => {
       const body = createSchema.parse(req.body);
+      // Her passenger's number, in the one shape the dialler and SMS take.
+      let passenger: { name: string; phone: string } | null = null;
+      if (body.passenger) {
+        try {
+          passenger = { name: body.passenger.name, phone: normalisePhone(body.passenger.phone) };
+        } catch (err) {
+          if (err instanceof BadPhoneError) {
+            throw new ApiError(400, "bad_passenger_phone", "That is not a Cameroon phone number.");
+          }
+          throw err;
+        }
+      }
 
       const fromZone = await resolveZoneForPoint(body.pickupLat, body.pickupLng);
       const toZone = await prisma.zone.findUnique({ where: { code: body.toZone } });
@@ -314,6 +340,7 @@ export function tripsRouter(): Router {
             pickupLng: body.pickupLng,
             pickupLabel: body.pickupLabel ?? placeLabel(near?.landmark.name, fromZone.name),
             pickupNote: body.pickupNote || null,
+            ...(passenger ? { passengerName: passenger.name, passengerPhone: passenger.phone } : {}),
             ...(stops.length ? { stops } : {}),
             dropLat: body.dropLat ?? toZone.centroidLat,
             dropLng: body.dropLng ?? toZone.centroidLng,
@@ -649,6 +676,14 @@ export function tripsRouter(): Router {
         // Where at the pickup she is standing, in her words. Null when she
         // left it blank.
         pickupNote: trip.pickupNote,
+        // Who is being picked up, when it is not her. The driver looks for
+        // and calls this person; she sees it so she knows it was set.
+        passenger: trip.passengerName
+          ? {
+              name: trip.passengerName,
+              phone: liveForDriver || isRider ? trip.passengerPhone : null,
+            }
+          : null,
         // Stops on the way, in order. Empty for a ride straight there.
         stops: tripStops(trip.stops).map(({ lat, lng, label, zone }) => ({ lat, lng, label, zone })),
         // Only the rider reads the PIN out; the driver types what he is told.

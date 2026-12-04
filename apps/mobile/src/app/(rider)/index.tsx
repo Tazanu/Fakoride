@@ -21,7 +21,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, Vie
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import * as Location from "expo-location";
-import { ClockIcon, CrosshairIcon, HouseIcon, ListIcon, MagnifyingGlassIcon, MapPinIcon } from "@/ui/icons";
+import { BriefcaseIcon, ClockIcon, CrosshairIcon, HouseIcon, ListIcon, MagnifyingGlassIcon, MapPinIcon } from "@/ui/icons";
 import { ApiError } from "@/api/client";
 import {
   demand,
@@ -32,6 +32,9 @@ import {
   type Repeat,
   type Resolved,
   type Zone,
+  places as savedPlaces,
+  type PlaceKind,
+  type SavedPlace,
 } from "@/api/rider";
 import { findMe, type Fix } from "@/ui/position";
 import { Appear } from "@/ui/motion";
@@ -50,6 +53,14 @@ const c = palette("light");
 const MAP_HEIGHT = 470;
 
 
+/**
+ * Metres to the nearest taxi, as minutes she can plan on. Town driving on
+ * Buea's hills averages about 18 km/h door to door; never "0 min".
+ */
+function minutesAway(m: number): number {
+  return Math.max(1, Math.round(m / 300));
+}
+
 export default function Book() {
   const router = useRouter();
   // Signing out moved to the account screen; nothing here needs the session.
@@ -61,6 +72,10 @@ export default function Book() {
   const [repeats, setRepeats] = useState<Repeat[]>([]);
   const [zones, setZones] = useState<Zone[]>([]);
   const [nearby, setNearby] = useState<number | null>(null);
+  /** How far the nearest free taxi is, in metres — turned into minutes on the pill. */
+  const [nearestM, setNearestM] = useState<number | null>(null);
+  /** Home and Work, if she has set them. */
+  const [shortcuts, setShortcuts] = useState<SavedPlace[]>([]);
   /**
    * What every destination costs from where she is standing.
    *
@@ -115,7 +130,10 @@ export default function Book() {
           .catch(() => undefined);
       }
       if (repeat.status === "fulfilled") setRepeats(repeat.value.repeats);
-      if (count.status === "fulfilled") setNearby(count.value.driversNearby);
+      if (count.status === "fulfilled") {
+        setNearby(count.value.driversNearby);
+        setNearestM(count.value.nearestDriverM);
+      }
       if (place.status === "rejected") {
         setError(
           place.reason instanceof ApiError && place.reason.offline
@@ -164,17 +182,69 @@ export default function Book() {
       .catch(() => undefined);
     void demand
       .nearby(manual.lat, manual.lng)
-      .then((r) => setNearby(r.driversNearby))
+      .then((r) => {
+        setNearby(r.driversNearby);
+        setNearestM(r.nearestDriverM);
+      })
       .catch(() => undefined);
   }, [manual]);
 
   // Coming back from a finished trip should not show a stale taxi count.
   useFocusEffect(
     useCallback(() => {
-      if (pickup) void demand.nearby(pickup.lat, pickup.lng).then((r) => setNearby(r.driversNearby)).catch(() => undefined);
+      if (pickup) void demand.nearby(pickup.lat, pickup.lng).then((r) => {
+        setNearby(r.driversNearby);
+        setNearestM(r.nearestDriverM);
+      }).catch(() => undefined);
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [pickup?.lat, pickup?.lng]),
   );
+
+  // Home and Work: read each time she comes back, since setting one is
+  // another screen.
+  useFocusEffect(
+    useCallback(() => {
+      void savedPlaces
+        .mine()
+        .then((r) => setShortcuts(r.places))
+        .catch(() => undefined);
+    }, []),
+  );
+
+  /** A shortcut set: book to it. Not set yet: go and set it on the map. */
+  function goToShortcut(kind: PlaceKind) {
+    const place = shortcuts.find((p) => p.kind === kind);
+    if (!place) {
+      setShortcut(kind);
+      return;
+    }
+    if (!pickup) return;
+    router.push({
+      pathname: "/(rider)/confirm",
+      params: {
+        toZone: place.zone.code,
+        toName: place.label,
+        dropLat: String(place.lat),
+        dropLng: String(place.lng),
+        fromName: pickupLabel ?? "",
+        lat: String(pickup.lat),
+        lng: String(pickup.lng),
+      },
+    });
+  }
+
+  function setShortcut(kind: PlaceKind) {
+    const place = shortcuts.find((p) => p.kind === kind);
+    const start = place ?? pickup;
+    router.push({
+      pathname: "/(rider)/pick",
+      params: {
+        mode: "save",
+        kind,
+        ...(start ? { startLat: String(start.lat), startLng: String(start.lng) } : {}),
+      },
+    });
+  }
 
   /** Back to the phone's own position: forget a pickup set on the map. */
   function backToMyPosition() {
@@ -319,6 +389,7 @@ export default function Book() {
                 {nearby === 0
                   ? t(S.home.noTaxis)
                   : t(plural(nearby, S.home.oneTaxi, S.home.manyTaxis), { n: nearby })}
+                {nearby > 0 && nearestM !== null ? ` · ${t(S.home.nearestMin, { n: minutesAway(nearestM) })}` : ""}
               </Text>
             </MapPill>
           ) : null}
@@ -361,6 +432,45 @@ export default function Book() {
             autoCorrect={false}
           />
         </View>
+
+        {/*
+          Home and Work, one tap away — or one tap from being set. Hidden while
+          she types: the search list is the answer then.
+        */}
+        {!q && canPickOnMap ? (
+          <View style={styles.shortcuts}>
+            {(["HOME", "WORK"] as PlaceKind[]).map((kind) => {
+              const place = shortcuts.find((p) => p.kind === kind);
+              const name = t(kind === "HOME" ? S.home.home : S.home.work);
+              return (
+                <Pressable
+                  key={kind}
+                  onPress={() => goToShortcut(kind)}
+                  onLongPress={() => setShortcut(kind)}
+                  disabled={!!place && !pickup}
+                  accessibilityRole="button"
+                  accessibilityLabel={place ? t(S.home.rideTo, { place: name }) : t(S.home.addPlace, { place: name })}
+                  accessibilityHint={place ? t(S.home.holdToChange) : undefined}
+                  style={({ pressed }) => [styles.shortcut, pressed && styles.rowPressed]}
+                >
+                  <View style={[styles.shortcutIcon, !place && styles.shortcutIconEmpty]}>
+                    {kind === "HOME" ? (
+                      <HouseIcon size={18} color={c.actionText} weight="fill" />
+                    ) : (
+                      <BriefcaseIcon size={18} color={c.actionText} weight="fill" />
+                    )}
+                  </View>
+                  <View style={styles.grow}>
+                    <Text style={styles.shortcutName}>{name}</Text>
+                    <Text style={styles.shortcutSub} numberOfLines={1}>
+                      {place ? place.label : t(S.home.tapToSet)}
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
 
         {/*
           Where the taxi will come, and a way to move it. GPS indoors can be a
@@ -597,6 +707,32 @@ const styles = StyleSheet.create({
   liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.actionBright },
   liveDotOff: { backgroundColor: c.lineStrong },
   pillText: { ...type.secondaryStrong, color: c.ink },
+
+  shortcuts: { flexDirection: "row", gap: space.sm, marginTop: space.md },
+  shortcut: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    minHeight: touch.min,
+    paddingVertical: space.sm,
+    paddingHorizontal: space.md,
+    borderRadius: radius.md,
+    backgroundColor: c.card,
+    borderWidth: 1,
+    borderColor: c.line,
+  },
+  shortcutIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: c.actionTint,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  shortcutIconEmpty: { backgroundColor: c.fill },
+  shortcutName: { ...type.secondaryStrong, color: c.ink },
+  shortcutSub: { ...type.secondary, fontSize: 12, color: c.muted },
 
   recentre: { position: "absolute", right: space.lg, bottom: space.xl + space.lg },
 

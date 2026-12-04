@@ -233,6 +233,9 @@ export async function offerToNextDriver(tripId: string): Promise<boolean> {
     // Where at the pickup she is, if she said. Read before he accepts: "behind
     // the church" can decide whether the ride is worth his while.
     pickupNote: trip.pickupNote,
+    // Who he is collecting, when it is not the person who booked. First name
+    // only until he accepts; the number comes with the trip.
+    passengerName: trip.passengerName ? trip.passengerName.split(" ")[0] : null,
     // How many stops on the way. A ride with two stops is a longer job than
     // its two ends suggest, and he should know before he takes it.
     stopCount: Array.isArray(trip.stops) ? trip.stops.length : 0,

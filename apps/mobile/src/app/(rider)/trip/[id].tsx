@@ -452,6 +452,11 @@ export default function Trip() {
           </View>
         ) : null}
 
+        {/* Booked for somebody else: say so, so she knows the driver is calling them. */}
+        {trip.passenger ? (
+          <Text style={styles.forOther}>{t(S.trip.forPassenger, { name: trip.passenger.name })}</Text>
+        ) : null}
+
         {driver ? (
           <View style={styles.plateRow}>
             <Text style={styles.plateLabel}>{t(S.trip.plateNumber)}</Text>
@@ -678,6 +683,7 @@ function Wrong({ tripId }: { tripId: string }) {
 }
 
 const styles = StyleSheet.create({
+  forOther: { ...type.secondaryStrong, color: c.actionText, marginTop: space.sm },
   wrongLink: { ...type.secondaryStrong, color: c.muted, textAlign: "center", paddingVertical: space.md },
   wrong: {
     gap: space.md,
