@@ -78,6 +78,11 @@ type PanelProps = {
   /** Where she is going. The amber pin. */
   destination?: LatLng | null;
   /**
+   * On the driver's map: the rider he is going to fetch, where her phone says
+   * she is now. An amber dot in a ring — a person, not a place.
+   */
+  rider?: LatLng | null;
+  /**
    * The road between them, as [lng, lat] pairs — from the API's routing. A
    * straight two-point line when routing could only estimate; nothing at all
    * when there is no route yet.
@@ -96,7 +101,7 @@ export function MapPanel(props: PanelProps) {
   return MapLibre ? <RealMap {...props} lib={MapLibre} /> : <SketchMap {...props} />;
 }
 
-function BrowserMap({ height, here, driver, destination, route, children }: PanelProps) {
+function BrowserMap({ height, here, driver, destination, rider, route, children }: PanelProps) {
   const t = useT();
   return (
     <WebMap
@@ -104,6 +109,7 @@ function BrowserMap({ height, here, driver, destination, route, children }: Pane
       here={here}
       driver={driver}
       destination={destination}
+      rider={rider}
       route={route}
       label={t(S.signIn.mapOfArea)}
       bottomInset={OVERLAP + space.sm}
@@ -141,7 +147,7 @@ export function useNativeFakoStyle(): StyleSpecification | null {
 /** The native map library, for the picker. Null where only the sketch can draw. */
 export const nativeMapLibre = MapLibre;
 
-function RealMap({ height, here, driver, destination, route, children, lib }: PanelProps & { lib: MapLibreModule }) {
+function RealMap({ height, here, driver, destination, rider, route, children, lib }: PanelProps & { lib: MapLibreModule }) {
   // MapView, not Map: the library's name would shadow JavaScript's own Map.
   const { Camera, Map: MapView, Marker, GeoJSONSource, Layer } = lib;
   const t = useT();
@@ -152,7 +158,7 @@ function RealMap({ height, here, driver, destination, route, children, lib }: Pa
    * have, and a zoom wide enough to hold the two furthest apart. Buea is about
    * 6 km across, so this never has to zoom far out.
    */
-  const points = [here, driver, destination].filter(Boolean) as LatLng[];
+  const points = [here, driver, destination, rider].filter(Boolean) as LatLng[];
   const key = JSON.stringify(points);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const view = useMemo(() => frameView(points), [key]);
@@ -204,6 +210,14 @@ function RealMap({ height, here, driver, destination, route, children, lib }: Pa
           {driver ? (
             <Marker lngLat={[driver.lng, driver.lat]}>
               <View style={styles.driver} />
+            </Marker>
+          ) : null}
+
+          {rider ? (
+            <Marker lngLat={[rider.lng, rider.lat]}>
+              <View style={styles.riderRing}>
+                <View style={styles.rider} />
+              </View>
             </Marker>
           ) : null}
 
@@ -341,6 +355,23 @@ const styles = StyleSheet.create({
     height: 14,
     borderRadius: 7,
     backgroundColor: map.route,
+    borderWidth: 2.5,
+    borderColor: c.card,
+  },
+  /* On his map, the rider he is fetching: amber like her pin, ringed like a person. */
+  riderRing: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: "rgba(217, 119, 6, 0.28)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  rider: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: map.pin,
     borderWidth: 2.5,
     borderColor: c.card,
   },

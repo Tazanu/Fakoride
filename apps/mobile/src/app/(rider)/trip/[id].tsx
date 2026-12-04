@@ -50,6 +50,7 @@ import {
   type TripDetail,
 } from "@/api/rider";
 import { useRiderRealtime } from "@/realtime/RiderRealtime";
+import { pushRiderPosition } from "@/realtime/socket";
 import { findMe, useLivePosition } from "@/ui/position";
 import { MapPanel, MapPill, Sheet } from "@/ui/map";
 import { useTripRoute } from "@/ui/use-trip-route";
@@ -121,6 +122,11 @@ function stageLine(status: TripDetail["status"]): Phrase {
       return S.trip.over;
   }
 }
+
+/** Her position goes to her driver no more often than this while she moves… */
+const SHARE_AT_MOST_EVERY_MS = 4_000;
+/** …and at least this often while she stands still, so it never goes stale. */
+const SHARE_HEARTBEAT_MS = 20_000;
 
 export default function Trip() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -203,6 +209,41 @@ export default function Trip() {
     const every = setInterval(() => void load(), 5_000);
     return () => clearInterval(every);
   }, [fareWaiting, load]);
+
+  /**
+   * Where she is, for her driver, while he is coming.
+   *
+   * The pickup pin is where she stood when she booked. If she walks out to
+   * the main road he should see her there, not drive to the gate she left.
+   * Sent when she moves (at most every few seconds) and as a heartbeat while
+   * she stands still, so his map never shows her as gone. Stops the moment
+   * she is in the car. The server keeps only the last one, for two minutes.
+   */
+  const comingForHer = trip?.status === "ACCEPTED" || trip?.status === "ARRIVED";
+  const whereRef = useRef(where);
+  whereRef.current = where;
+  const lastShared = useRef(0);
+  const shareWhereIAm = useCallback(() => {
+    const here = whereRef.current;
+    if (!id || !here) return;
+    lastShared.current = Date.now();
+    if (!pushRiderPosition(id, here.lat, here.lng)) {
+      // No socket — a weak signal at the junction. The REST call is slower
+      // but gets there; a failure just waits for the next one.
+      void trips.riderPosition(id, here.lat, here.lng).catch(() => undefined);
+    }
+  }, [id]);
+  useEffect(() => {
+    if (!comingForHer || !where) return;
+    if (Date.now() - lastShared.current < SHARE_AT_MOST_EVERY_MS) return;
+    shareWhereIAm();
+  }, [comingForHer, where, shareWhereIAm]);
+  useEffect(() => {
+    if (!comingForHer) return;
+    shareWhereIAm();
+    const beat = setInterval(shareWhereIAm, SHARE_HEARTBEAT_MS);
+    return () => clearInterval(beat);
+  }, [comingForHer, shareWhereIAm]);
 
   /**
    * The road: the taxi coming to her, then the ride itself. Drawn on the map

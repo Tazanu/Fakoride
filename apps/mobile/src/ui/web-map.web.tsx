@@ -63,6 +63,9 @@ export function loadArchive(): Promise<void> {
   return ready;
 }
 
+/** The ring round the rider's live dot: the pin's amber, faint. */
+const RIDER_HALO = "rgba(217, 119, 6, 0.28)";
+
 /** A marker's element, styled like the phone's. */
 function dot(size: number, fill: string, ring: number, halo?: string): HTMLElement {
   const outer = document.createElement("div");
@@ -92,10 +95,10 @@ function dot(size: number, fill: string, ring: number, halo?: string): HTMLEleme
   return outer;
 }
 
-export function WebMap({ height, here, driver, destination, route, label, bottomInset, children }: WebMapProps) {
+export function WebMap({ height, here, driver, destination, rider, route, label, bottomInset, children }: WebMapProps) {
   const host = useRef<HTMLDivElement>(null);
   const instance = useRef<maplibregl.Map | null>(null);
-  const marks = useRef<{ here?: maplibregl.Marker; driver?: maplibregl.Marker; destination?: maplibregl.Marker }>({});
+  const marks = useRef<{ here?: maplibregl.Marker; driver?: maplibregl.Marker; destination?: maplibregl.Marker; rider?: maplibregl.Marker }>({});
   const [loaded, setLoaded] = useState(false);
 
   // Build the map once the archive is in.
@@ -137,12 +140,12 @@ export function WebMap({ height, here, driver, destination, route, label, bottom
   }, []);
 
   // Place the marks and frame them, every time what we know changes.
-  const key = JSON.stringify([here, driver, destination]);
+  const key = JSON.stringify([here, driver, destination, rider]);
   useEffect(() => {
     const m = instance.current;
     if (!m || !loaded) return;
 
-    const place = (name: "here" | "driver" | "destination", at: LatLng | null | undefined, make: () => HTMLElement) => {
+    const place = (name: "here" | "driver" | "destination" | "rider", at: LatLng | null | undefined, make: () => HTMLElement) => {
       const existing = marks.current[name];
       if (!at) {
         existing?.remove();
@@ -156,8 +159,11 @@ export function WebMap({ height, here, driver, destination, route, label, bottom
     place("destination", destination, () => dot(16, map.pin, 3));
     place("driver", driver, () => dot(18, map.route, 3));
     place("here", here, () => dot(14, map.route, 2.5, map.here));
+    // The rider he is fetching, live: amber like her pickup pin, in a ring so
+    // it reads as a person who can move rather than a place.
+    place("rider", rider, () => dot(14, map.pin, 2.5, RIDER_HALO));
 
-    const view = frameView([here, driver, destination].filter(Boolean) as LatLng[]);
+    const view = frameView([here, driver, destination, rider].filter(Boolean) as LatLng[]);
     m.easeTo({ center: [view.centre.lng, view.centre.lat], zoom: view.zoom, duration: 450 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, loaded]);

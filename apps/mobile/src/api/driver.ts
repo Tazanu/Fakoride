@@ -152,7 +152,13 @@ export type TripDetail = {
    * Who he is picking up — first name only, and only while the ride is live.
    * Her number for the same window, so "Call her" calls her.
    */
-  rider?: { firstName: string | null; hasPhoto: boolean; phone: string };
+  rider?: {
+    firstName: string | null;
+    hasPhoto: boolean;
+    phone: string;
+    /** Where she is now, while he is coming — null when her phone has not said lately. */
+    riderPosition?: { lat: number; lng: number; accuracy: number | null; at: string } | null;
+  };
   fare: Fare;
   needsHelmet: boolean;
   womanDriverOnly: boolean;

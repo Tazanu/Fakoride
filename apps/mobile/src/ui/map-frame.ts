@@ -33,3 +33,12 @@ export function frameView(points: LatLng[]): { centre: LatLng; zoom: number } {
   // here, which wants roughly zoom 14.
   return { centre, zoom: Math.max(11.5, Math.min(CLOSE_ZOOM, Math.log2(0.36 / span))) };
 }
+
+/** Metres between two points, as the crow flies. Plenty for "has she moved". */
+export function haversineM(a: LatLng, b: LatLng): number {
+  const r = (d: number) => (d * Math.PI) / 180;
+  const dLat = r(b.lat - a.lat);
+  const dLng = r(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
+}

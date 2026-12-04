@@ -64,6 +64,16 @@ export function closeSocket(): void {
   socket = null;
 }
 
+/**
+ * Tell her driver where she is, while he is coming for her. False when there
+ * is no live socket, so the caller can use the REST fallback instead.
+ */
+export function pushRiderPosition(tripId: string, lat: number, lng: number): boolean {
+  if (!socket?.connected) return false;
+  socket.emit("rider:position", { tripId, lat, lng });
+  return true;
+}
+
 /** Tell the server where he is. Cheap enough to send; never stored on the device. */
 export function pushPosition(lat: number, lng: number): void {
   socket?.emit("driver:position", { lat, lng });

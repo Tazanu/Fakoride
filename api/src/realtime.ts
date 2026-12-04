@@ -15,6 +15,7 @@ import { assertLive, verifyToken } from "./middleware/auth";
 import { setDriverPosition } from "./lib/presence";
 import { redis, driverActiveTripKey } from "./lib/redis";
 import { logger } from "./lib/logger";
+import { shareRiderPosition } from "./modules/rider-position";
 
 let io: SocketServer | null = null;
 
@@ -100,6 +101,25 @@ export function initRealtime(server: HttpServer): SocketServer {
       // runs every few seconds for every driver on the road.
       const tripId = await redis.get(driverActiveTripKey(s.driverId));
       if (tripId) emitToTrip(tripId, "trip:position", { lat: payload.lat, lng: payload.lng });
+    });
+
+    /**
+     * Her position, while her taxi is coming. Told to her driver and nobody
+     * else; refused outright for a trip that is not hers or not in that
+     * window. See modules/rider-position.
+     */
+    socket.on("rider:position", async (payload: { tripId?: unknown; lat?: unknown; lng?: unknown; accuracy?: unknown }) => {
+      if (typeof payload?.tripId !== "string") return;
+      try {
+        const shared = await shareRiderPosition(s.userId, payload.tripId, payload);
+        if (shared.ok) {
+          emitToDriver(shared.driverId, "trip:rider_position", { tripId: payload.tripId, ...shared.position });
+        } else if (shared.reason === "not_yours") {
+          logger.warn({ userId: s.userId, tripId: payload.tripId }, "refused rider:position for a trip that is not theirs");
+        }
+      } catch (err) {
+        logger.warn({ err, tripId: payload.tripId }, "rider:position failed");
+      }
     });
 
     /**

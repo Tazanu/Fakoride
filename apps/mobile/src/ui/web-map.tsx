@@ -14,6 +14,8 @@ export type WebMapProps = {
   here?: LatLng | null;
   driver?: LatLng | null;
   destination?: LatLng | null;
+  /** The rider he is going to fetch, live: on the driver's map only. */
+  rider?: LatLng | null;
   /** The road to draw, as [lng, lat] pairs. */
   route?: [number, number][] | null;
   label: string;

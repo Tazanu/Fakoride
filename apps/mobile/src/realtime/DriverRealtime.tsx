@@ -48,8 +48,16 @@ type RealtimeState = {
   acknowledgeTakenOffline: () => void;
   /** Which trip's money just moved, and a counter so the same trip can move twice. */
   fareNews: { tripId: string; n: number } | null;
+  /**
+   * Where the rider he is going to fetch is now, as her phone sends it — only
+   * between accepting and her getting in. Null until she has said.
+   */
+  riderAt: RiderAt | null;
   connected: boolean;
 };
+
+/** Her live position, for one trip. `at` is when the server received it. */
+export type RiderAt = { tripId: string; lat: number; lng: number; accuracy: number | null; at: string };
 
 const RealtimeContext = createContext<RealtimeState | null>(null);
 
@@ -60,6 +68,7 @@ export function DriverRealtime({ children }: { children: ReactNode }) {
   const [completedTripId, setCompletedTripId] = useState<string | null>(null);
   const [takenOffline, setTakenOffline] = useState(false);
   const [fareNews, setFareNews] = useState<{ tripId: string; n: number } | null>(null);
+  const [riderAt, setRiderAt] = useState<RiderAt | null>(null);
   const [connected, setConnected] = useState(false);
 
   /**
@@ -173,8 +182,13 @@ export function DriverRealtime({ children }: { children: ReactNode }) {
         else setTakenOffline(true);
       };
 
+      const onRiderPosition = (payload: RiderAt) => {
+        if (typeof payload?.lat === "number" && typeof payload?.lng === "number") setRiderAt(payload);
+      };
+
       socket.on("trip:cancelled", onCancelled);
       socket.on("trip:completed", onCompleted);
+      socket.on("trip:rider_position", onRiderPosition);
       socket.on("driver:offline", onTakenOffline);
       socket.on("trip:payment_failed", onFare);
       socket.on("trip:fare", onFare);
@@ -186,6 +200,7 @@ export function DriverRealtime({ children }: { children: ReactNode }) {
         socket.off("trip:offer", onOffer);
         socket.off("trip:cancelled", onCancelled);
         socket.off("trip:completed", onCompleted);
+        socket.off("trip:rider_position", onRiderPosition);
         socket.off("driver:offline", onTakenOffline);
         socket.off("trip:payment_failed", onFare);
         socket.off("trip:fare", onFare);
@@ -229,9 +244,10 @@ export function DriverRealtime({ children }: { children: ReactNode }) {
       takenOffline,
       acknowledgeTakenOffline,
       fareNews,
+      riderAt,
       connected,
     }),
-    [offer, clearOffer, cancelledTripId, acknowledgeCancellation, completedTripId, takenOffline, acknowledgeTakenOffline, fareNews, connected],
+    [offer, clearOffer, cancelledTripId, acknowledgeCancellation, completedTripId, takenOffline, acknowledgeTakenOffline, fareNews, riderAt, connected],
   );
 
   return <RealtimeContext.Provider value={value}>{children}</RealtimeContext.Provider>;

@@ -49,6 +49,7 @@ import { roadRoute } from "./routing";
 import { driverPosition } from "../lib/presence";
 import { NO_DISCOUNT, riderDiscount, settlePromotions } from "./promos";
 import { awardWeeklyBonuses } from "./bonuses";
+import { SHARE_WHILE, forgetRiderPosition, riderPosition, shareRiderPosition } from "./rider-position";
 
 /** Long enough for "the blue gate behind the Presbyterian church", short enough to read at a glance. */
 export const PICKUP_NOTE_MAX = 100;
@@ -108,7 +109,7 @@ async function transition(
   actor: string,
   data: Record<string, unknown> = {},
 ) {
-  return prisma.$transaction(async (tx) => {
+  const updated = await prisma.$transaction(async (tx) => {
     const moved = await tx.trip.updateMany({
       where: { id: tripId, status: { in: from } },
       data: { status: to, ...data } as Prisma.TripUncheckedUpdateManyInput,
@@ -124,6 +125,10 @@ async function transition(
     await tx.tripEvent.create({ data: { tripId, status: to, actor } });
     return tx.trip.findUniqueOrThrow({ where: { id: tripId } });
   });
+  // She is in the car, or the ride is off: her driver no longer needs to
+  // know where she is standing, so neither do we.
+  if (!SHARE_WHILE.includes(to)) await forgetRiderPosition(tripId);
+  return updated;
 }
 
 /** Load a trip and check the caller is actually part of it. */
@@ -663,6 +668,11 @@ export function tripsRouter(): Router {
                 firstName: trip.rider.name?.split(" ")[0] ?? null,
                 hasPhoto: trip.rider.photoKey !== null,
                 phone: trip.rider.phone,
+                // Where she is now, if her phone has said in the last two
+                // minutes — the socket pushes it as it moves; this is for a
+                // driver who opens the screen in between. Only until she is
+                // in the car.
+                riderPosition: SHARE_WHILE.includes(trip.status) ? await riderPosition(trip.id) : null,
               },
             }
           : {}),
@@ -692,6 +702,28 @@ export function tripsRouter(): Router {
         startedAt: trip.startedAt,
         completedAt: trip.completedAt,
       });
+    }),
+  );
+
+  /**
+   * Her position, when her phone's socket is down. The socket's
+   * `rider:position` is the normal way; see modules/rider-position for who
+   * may send it and when.
+   */
+  router.post(
+    "/:id/rider-position",
+    requireAuth(),
+    asyncHandler(async (req, res) => {
+      const tripId = param(req, "id");
+      const shared = await shareRiderPosition(req.user!.sub, tripId, req.body);
+      if (!shared.ok) {
+        if (shared.reason === "bad_position") throw new ApiError(400, "bad_position", "That is not a position.");
+        if (shared.reason === "no_trip") throw new ApiError(404, "no_trip", "That trip does not exist.");
+        if (shared.reason === "not_yours") throw new ApiError(403, "not_yours", "That trip is not yours.");
+        throw new ApiError(409, "not_now", "Your position is only shared while your taxi is on its way.");
+      }
+      emitToDriver(shared.driverId, "trip:rider_position", { tripId, ...shared.position });
+      res.json({ ok: true });
     }),
   );
 

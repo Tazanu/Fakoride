@@ -42,6 +42,8 @@ import { Face, useTripFace } from "@/ui/trip-face";
 import { useT, type Phrase } from "@/ui/i18n";
 import { keyboardBehavior, useScrollPastKeyboard } from "@/ui/keyboard";
 import { MapPanel } from "@/ui/map";
+import { NavigationArrowIcon } from "@/ui/icons";
+import { haversineM } from "@/ui/map-frame";
 import { useLivePosition } from "@/ui/position";
 import { useTripRoute } from "@/ui/use-trip-route";
 
@@ -55,6 +57,10 @@ const PUSH_AT_MOST_EVERY_MS = 3000;
 
 /** His map: enough to see the junction ahead, not so much that the buttons scroll away. */
 const MAP_HEIGHT = 220;
+/** Her live dot is trusted for this long after her phone last said. */
+const HER_POSITION_FRESH_MS = 2 * 60_000;
+/** Further than this from her pickup pin, and he is told she has moved. */
+const HER_MOVED_M = 40;
 
 const PAYMENT_LABEL: Record<PaymentMethod, Phrase> = {
   CASH: S.job.paysCash,
@@ -117,7 +123,7 @@ export default function Trip() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const t = useT();
-  const { cancelledTripId, acknowledgeCancellation, completedTripId, fareNews } = useDriverRealtime();
+  const { cancelledTripId, acknowledgeCancellation, completedTripId, fareNews, riderAt } = useDriverRealtime();
   // The PIN gate puts a keypad over the bottom half of this screen.
   const scroll = useScrollPastKeyboard();
 
@@ -240,6 +246,48 @@ export default function Trip() {
     lastPush.current = now;
     pushPosition(mine.lat, mine.lng);
   }, [live, mine]);
+
+  /**
+   * Where she is now, while he is coming for her.
+   *
+   * The socket brings it as her phone moves; the trip read covers a screen
+   * opened in between. Whichever is newer wins, and anything older than two
+   * minutes is dropped — a dot that stopped updating is a guess, and the
+   * pickup pin is the better one.
+   */
+  const comingForHer = status === "ACCEPTED" || status === "ARRIVED";
+  const fromSocket = riderAt && riderAt.tripId === id ? riderAt : null;
+  const fromRead = trip?.rider?.riderPosition ?? null;
+  const herLatest =
+    fromSocket && fromRead ? (fromSocket.at >= fromRead.at ? fromSocket : fromRead) : (fromSocket ?? fromRead);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!comingForHer) return;
+    const tick = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(tick);
+  }, [comingForHer]);
+  const herNow =
+    comingForHer && herLatest && now - Date.parse(herLatest.at) < HER_POSITION_FRESH_MS
+      ? { lat: herLatest.lat, lng: herLatest.lng }
+      : null;
+  const herMoved = herNow && trip ? haversineM(herNow, trip.pickup) > HER_MOVED_M : false;
+
+  /**
+   * Turn-by-turn, in the app he already knows.
+   *
+   * Our map draws the road but does not speak, and most of Buea's streets have
+   * no name to speak of. Google Maps on his phone does the talking: to where
+   * she is now if her phone is telling us, else her pickup pin; once she is
+   * in, to where she is going.
+   */
+  function navigate() {
+    if (!trip) return;
+    const to = status === "IN_PROGRESS" ? (trip.drop.lat != null && trip.drop.lng != null ? trip.drop : null) : (herNow ?? trip.pickup);
+    if (!to || to.lat == null || to.lng == null) return;
+    void Linking.openURL(
+      `https://www.google.com/maps/dir/?api=1&destination=${to.lat},${to.lng}&travelmode=driving`,
+    );
+  }
 
   /** His road: to her pickup, then to where she is going. Drawn, and in minutes. */
   const route = useTripRoute(
@@ -374,9 +422,19 @@ export default function Trip() {
               height={MAP_HEIGHT}
               here={mine}
               destination={trip.status === "IN_PROGRESS" ? trip.drop : trip.pickup}
+              rider={herNow}
               route={route?.line}
             />
           </View>
+        ) : null}
+        {live && herNow ? (
+          <Text style={styles.herLive}>{t(herMoved ? S.job.herMoved : S.job.herLive)}</Text>
+        ) : null}
+        {live ? (
+          <Pressable onPress={navigate} accessibilityRole="button" style={styles.navigate}>
+            <NavigationArrowIcon size={20} color={c.action} weight="fill" />
+            <Text style={styles.navigateLabel}>{t(S.job.navigate)}</Text>
+          </Pressable>
         ) : null}
 
         <View style={styles.fareCard}>
@@ -627,6 +685,20 @@ const styles = StyleSheet.create({
   minor: { flex: 1, minHeight: touch.min, alignItems: "center", justifyContent: "center" },
   minorLabel: { ...type.body, color: c.action },
   minorDanger: { color: c.muted },
+
+  herLive: { ...type.secondary, color: c.muted, marginTop: space.sm },
+  navigate: {
+    flexDirection: "row",
+    gap: space.sm,
+    minHeight: touch.secondaryButtonMinHeight,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: c.action,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: space.md,
+  },
+  navigateLabel: { ...type.bodyStrong, color: c.action },
 
   sos: {
     minHeight: touch.secondaryButtonMinHeight,

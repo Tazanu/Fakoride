@@ -352,6 +352,13 @@ export const trips = {
 
   get: (id: string) => api.get<TripDetail>(`/trips/${id}`),
 
+  /**
+   * Where she is, while her taxi is coming — the fallback for when the socket
+   * is down. Only her driver is told, and only until the ride starts.
+   */
+  riderPosition: (id: string, lat: number, lng: number) =>
+    api.post<{ ok: true }>(`/trips/${id}/rider-position`, { lat, lng }),
+
   /** The road right now: the taxi coming to her, then the ride itself. */
   route: (id: string) => api.get<TripRoute>(`/trips/${id}/route`),
 
